@@ -1,34 +1,34 @@
-# 资讯 / 情报源 MVP
+# Information / Intelligence Sources MVP
 
-Issue #1707 的首版能力聚焦“合规资讯源采集、本地沉淀、可查询证据”，不把 RSS/Atom 混入按需搜索语义，也不默认新增独立舆情页。
+The first version capability of Issue #1707 focuses on "compliant information source collection, local accumulation, and queryable evidence", without mixing RSS/Atom into on-demand search semantics, and does not add a separate public opinion page by default.
 
-## 能力范围
+## Scope of Capabilities
 
-- 支持配置 RSS / Atom HTTP(S) 资讯源。
-- 支持 NewsNow HTTP JSON 源，默认内置财联社热门、雪球热门股票、华尔街见闻快讯、金十数据和格隆汇事件等主流财经源。
-- 支持查询内置 RSS/Atom/NewsNow 模板，并可从模板创建可测试、可启停的资讯源；也可以一键创建全部内置默认源。
-- 保存资讯源配置、启用状态、作用域和最近一次拉取状态。
-- 拉取条目落库到 `intelligence_items`，保存标题、摘要、URL、来源、发布时间、拉取时间、市场与作用域。
-- 按 URL 去重；无 URL 条目使用 `no-url:intel:<hash>` 兜底键。
-- 支持 `symbol` / `market` / `sector` 作用域，以及 `cn` / `hk` / `us` / `jp` / `kr` / `tw` / `global` 市场标记。
-- 拉取批处理采用 fail-open：单个源失败不会阻塞其他源或主分析链路。
-- 支持 retention 清理，避免资讯池无限增长。
+- Support configuring RSS / Atom HTTP(S) information sources.
+- Support NewsNow HTTP JSON sources, with built-in mainstream financial sources such as Cailian Press Hot, Xueqiu Hot Stocks, Wall Street CN Flash, Jin10 Data, and Gelonghui Events by default.
+- Support querying built-in RSS/Atom/NewsNow templates, and creating testable, startable/stoppable information sources from templates; all built-in default sources can also be created with one click.
+- Save information source configuration, enabled status, scope, and the latest fetch status.
+- Fetch items and store them in `intelligence_items`, saving title, summary, URL, source, publication time, fetch time, market, and scope.
+- Deduplicate by URL; items without a URL use `no-url:intel:<hash>` as a fallback key.
+- Support `symbol` / `market` / `sector` scopes, as well as `cn` / `hk` / `us` / `jp` / `kr` / `tw` / `global` market tags.
+- Fetch batch processing uses fail-open: the failure of a single source will not block other sources or the main analysis pipeline.
+- Support retention cleanup to prevent the information pool from growing infinitely.
 
-## 安全边界
+## Safety Boundaries
 
-自定义 URL 会做基础校验：
+Custom URLs undergo basic validation:
 
-- 只允许绝对 `http` / `https` URL；
-- 禁止 URL 中携带 username/password；
-- 禁止 `localhost`、`.local`、回环地址、内网地址、链路本地地址、保留地址、共享地址段和组播地址；
-- 解析与拉取阶段显式禁用环境代理（如 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`），避免通过环境代理绕过校验边界；
-- 实际连接阶段会再次校验目标主机 DNS 解析结果，避免校验后解析漂移到受限地址；
-- 重定向后的最终 URL 也会再次校验；
-- 错误消息会脱敏常见 `token` / `key` / `secret` 查询参数。
+- Only absolute `http` / `https` URLs are allowed;
+- Usernames/passwords in URLs are prohibited;
+- `localhost`, `.local`, loopback addresses, private addresses, link-local addresses, reserved addresses, shared address blocks, and multicast addresses are prohibited;
+- Environment proxies (e.g., `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) are explicitly disabled during the resolution and fetching phases to prevent bypassing validation boundaries through environment proxies;
+- The target host DNS resolution result is verified again during the actual connection phase to prevent resolution drift to restricted addresses after validation;
+- The final URL after redirection will also be verified again;
+- Error messages will desensitize common `token` / `key` / `secret` query parameters.
 
-明确非目标：不做反爬、模拟登录、Cookie 抓取或非授权门户直抓。
+Explicit Non-goals: Do not do anti-scraping, simulated login, Cookie scraping, or unauthorized portal direct scraping.
 
-## 配置项
+## Configuration Items
 
 ```env
 NEWS_INTEL_RETENTION_DAYS=30
@@ -37,77 +37,77 @@ NEWS_INTEL_MAX_ITEMS_PER_SOURCE=50
 NEWSNOW_BASE_URL=https://newsnow.busiyi.world
 ```
 
-`NEWSNOW_BASE_URL` 用于拼出 `GET {NEWSNOW_BASE_URL}/api/s?id=<source_id>`。
+`NEWSNOW_BASE_URL` is used to construct `GET {NEWSNOW_BASE_URL}/api/s?id=<source_id>`.
 
-**外部依赖兼容性说明：**
+**External Dependency Compatibility Note:**
 
-- **官方项目与部署指南**：https://github.com/qqhann/newsnow
-- **当前默认值** `https://newsnow.busiyi.world` 是公开示例实例，**非官方部署**，存在以下风险：
-  - 可能因官方维护、限流或停止服务而不可用
-  - 不保证稳定性、可靠性或数据准确性，仅用于演示和测试
-  - 每个用户都指向同一公开实例，可能遭遇限流
-- **生产环境强烈建议**：自建 NewsNow 实例或接入已确认可控的私有/企业部署，以确保稳定性和数据可靠性
+- **Official Project & Deployment Guide**: https://github.com/qqhann/newsnow
+- **Current Default Value** `https://newsnow.busiyi.world` is a public demo instance, **non-official deployment**, presenting the following risks:
+  - May become unavailable due to official maintenance, rate limiting, or service shutdown
+  - Stability, reliability, or data accuracy are not guaranteed; for demonstration and testing purposes only
+  - All users point to the same public instance, which may cause rate limiting
+- **Strongly Recommended for Production**: Build your own NewsNow instance or connect to a confirmed controllable private/enterprise deployment to ensure stability and data reliability
 
-**API 契约兼容性核验（部署前必做）：**
+**API Contract Compatibility Verification (Must do before deployment):**
 
-- 验证基础可达性和返回格式：
+- Verify basic accessibility and response format:
   ```bash
   curl -sS "${NEWSNOW_BASE_URL}/api/s?id=cls-hot" | python -c "import sys, json; data=json.load(sys.stdin); assert isinstance(data, dict) and isinstance(data.get('items'), list); print('OK')"
   ```
-- 详细字段兼容性可参考自动化测试：`test_newsnow_source_fetches_json_items`，涵盖 `status`、`id`、`items[].title`、`items[].url`/`mobileUrl`、`items[].pubDate`/`items[].extra.date` 等字段
-- **部署实例不在自动化上线保障范围内**；如果依赖公开示例实例，部署前务必在实际生产环境执行上述验证
+- Detailed field compatibility can refer to automated tests: `test_newsnow_source_fetches_json_items`, covering fields such as `status`, `id`, `items[].title`, `items[].url`/`mobileUrl`, `items[].pubDate`/`items[].extra.date`, etc.
+- **Deployed instances are not covered by automated launch guarantees**; if relying on the public demo instance, make sure to execute the verification above in the actual production environment before deployment.
 
 ## API
 
-所有接口位于 `/api/v1/intelligence`。
+All endpoints are located at `/api/v1/intelligence`.
 
-- `POST /sources`：创建资讯源。
-- `GET /sources`：查询资讯源。
-- `GET /sources/templates?market=hk`：查询内置资讯源模板。
-- `POST /sources/templates/{template_id}`：从内置模板创建资讯源，可覆盖名称、启用状态、作用域和说明。
-- `POST /sources/defaults`：一键创建全部内置默认源；接口幂等，已存在的同名源会返回 `created=false`，不会重复插入。默认不传 `enabled` 时以 `false` 创建；如需默认启用可传 `{ "enabled": true }`。
-- `POST /sources/test`：测试 payload，不落库。
-- `POST /sources/{source_id}/fetch?dry_run=false`：拉取单个源。
-- `POST /sources/fetch-enabled`：fail-open 拉取全部启用源。
-- `GET /items?scope_type=market&market=cn&days=7`：查询资讯条目。
+- `POST /sources`: Create information source.
+- `GET /sources`: Query information sources.
+- `GET /sources/templates?market=hk`: Query built-in information source templates.
+- `POST /sources/templates/{template_id}`: Create information source from built-in template, with support for overriding name, enabled status, scope, and description.
+- `POST /sources/defaults`: One-click creation of all built-in default sources; the endpoint is idempotent, and existing sources with the same name will return `created=false` without duplicate insertion. When `enabled` is not passed by default, they are created as `false`; pass `{ "enabled": true }` if you need them enabled by default.
+- `POST /sources/test`: Test payload, does not write to database.
+- `POST /sources/{source_id}/fetch?dry_run=false`: Fetch a single source.
+- `POST /sources/fetch-enabled`: Fetch all enabled sources with fail-open.
+- `GET /items?scope_type=market&market=cn&days=7`: Query information items.
 
-## NewsNow 默认源
+## NewsNow Default Sources
 
-NewsNow 不是 RSS，而是一个聚合热点平台。DSA 直接按 HTTP API 读取它的 JSON 返回，不需要 MCP：
+NewsNow is not RSS, but a hot topic aggregation platform. DSA directly reads its JSON response via HTTP API without needing MCP:
 
 ```text
 GET {NEWSNOW_BASE_URL}/api/s?id=cls-hot
 ```
 
-本 PR 先接入以下财经相关默认源，保证流程能从“源配置 -> 拉取 -> 落库 -> 分析读取”跑通：
+This PR first integrates the following finance-related default sources to ensure that the workflow runs smoothly from "source configuration -> fetch -> database storage -> analysis reading":
 
-- `cls-hot`：财联社热门，偏 A 股和题材热点。
-- `xueqiu-hotstock`：雪球热门股票，偏个股关注度。
-- `wallstreetcn-quick`：华尔街见闻快讯，偏宏观、商品和市场事件。
-- `jin10`：金十数据，偏全球宏观和外盘事件。
-- `gelonghui`：格隆汇事件，偏港股和中概股上下文。
+- `cls-hot`: Cailian Press Hot, biased towards A-shares and theme hot spots.
+- `xueqiu-hotstock`: Xueqiu Hot Stocks, biased towards individual stock attention.
+- `wallstreetcn-quick`: Wall Street CN Flash, biased towards macro, commodities, and market events.
+- `jin10`: Jin10 Data, biased towards global macro and foreign market events.
+- `gelonghui`: Gelonghui Events, biased towards Hong Kong stocks and US-listed Chinese stocks context.
 
-如果需要更多国内平台，可以继续通过 `POST /sources` 手动添加 NewsNow 源，`source_type=newsnow`，`url` 填 `https://<your-newsnow>/api/s?id=<source_id>`。如果更偏好 RSS，也可以用 RSSHub 等合规 RSS 源继续按 `source_type=rss` 接入。
+If more domestic platforms are needed, you can continue to manually add NewsNow sources via `POST /sources`, setting `source_type=newsnow` and `url` to `https://<your-newsnow>/api/s?id=<source_id>`. If RSS is preferred, you can also connect via `source_type=rss` using compliant RSS sources like RSSHub.
 
-## 后续接入建议
+## Future Integration Recommendations
 
-首版基线之上，分析链路会 best-effort 读取本地资讯池：
+On top of the first version baseline, the analysis pipeline will read the local information pool on a best-effort basis:
 
-- 个股传统分析会优先读取 `symbol=<股票代码>` 的资讯，并补充同市场 `market` 级资讯；内容追加到既有 `news_context`，随 AnalysisContextPack 摘要和历史 `news_content` 保存。
-- Agent 分析同样通过 `news_context` 注入本地资讯证据，避免 Agent 必须重新搜索才能看到已沉淀新闻。
-- 大盘复盘会把同市场 `market` 级资讯合并到市场新闻列表，Prompt、结构化 payload 和报告 news 字段都能看到来源链接。
-- 本次能力仅新增本地资讯消费路径，不改模型名、provider/base URL、默认模型策略、回退策略、`save_context_snapshot` 前清理逻辑或运行时配置语义；兼容现有部署配置，回滚方式为清退本地资讯接入入口或移除本地资讯源配置/数据。
+- Individual stock traditional analysis will prioritize reading information for `symbol=<stock_code>`, and supplement it with market-level information for the same market; the content is appended to the existing `news_context` and saved along with the AnalysisContextPack summary and historical `news_content`.
+- Agent analysis also injects local information evidence through `news_context`, preventing the Agent from having to search again to see accumulated news.
+- Market review will merge market-level information from the same market into the market news list; source links will be visible in the Prompt, structured payload, and report news fields.
+- This capability only adds a local information consumption path, without modifying model names, provider/base URL, default model strategies, rollback strategies, cleanup logic before `save_context_snapshot`, or runtime configuration semantics; it is compatible with existing deployment configurations, and rollback is achieved by removing the local information access points or deleting local information source configurations/data.
 
-后续 PR 可以继续完善 NewsNow HTTP provider、报告 evidence 展示和 Web 设置/报告查看入口。
+Subsequent PRs can continue to improve the NewsNow HTTP provider, report evidence display, and Web settings/report viewing entries.
 
-## 兼容性与回滚说明（Issue #1707）
+## Compatibility and Rollback Instructions (Issue #1707)
 
-- 本功能不改动第三方 LLM provider 语义，不新增 provider/model/base URL/默认模型策略/运行时路由或配置迁移分支。
-- 结构化检测提示中的模型/API 兼容风险在本次改动中不成立：`news_context` 注入链路仅复用现有 LLM 分析输入构造流程（`src/core/pipeline.py`、`src/market_analyzer.py`、`src/analyzer.py`），且不新增 `.env` 写入、保存前清理、清空/回填逻辑。
-- 回滚方式：`revert` 本 PR；如需降级配置，仅需停用并移除本地资讯源配置（含 `sources` 表与 `intelligence_items` 存量）即可，不影响原有模型、provider 或其它历史分析链路。
+- This feature does not modify third-party LLM provider semantics, and does not add provider/model/base URL/default model strategies/runtime routing or configuration migration branches.
+- Model/API compatibility risks in structured detection prompts do not apply in this change: the `news_context` injection pipeline only reuses the existing LLM analysis input construction flow (`src/core/pipeline.py`, `src/market_analyzer.py`, `src/analyzer.py`), and does not add `.env` writes, cleanup before saving, or clearing/backfilling logic.
+- Rollback method: `revert` this PR; if downgrade configuration is required, you only need to deactivate and remove the local information source configuration (including the `sources` table and existing `intelligence_items`), without affecting the original models, providers, or other historical analysis pipelines.
 
-## PR 描述可复用内容（Issue #1707）
+## PR Description Reusable Content (Issue #1707)
 
 - Refs: `#1707`
-- 兼容性结论：本次仅新增本地资讯消费链路，不改模型名/provider/base URL/默认模型策略/回退策略/保存前清理逻辑/运行时配置迁移。`news_context` 与 `market_review_payload` 的扩展为 best-effort 追加，不影响既有契约与兼容性边界。
-- 回滚方案：最小回滚路径为 `revert this PR`；如仅需降级接入，可在运行时停用并清理本地资讯源（`sources` 与 `intelligence_items`）。
+- Compatibility Conclusion: This change only adds local information consumption pipeline, without modifying model names/providers/base URL/default model strategies/rollback strategies/cleanup logic before saving/runtime configuration migration. The expansion of `news_context` and `market_review_payload` is appended on a best-effort basis and does not affect existing contracts and compatibility boundaries.
+- Rollback Plan: The minimum rollback path is `revert this PR`; if only a downgrade of connection is needed, the local information sources (`sources` and `intelligence_items`) can be deactivated and cleaned up at runtime.

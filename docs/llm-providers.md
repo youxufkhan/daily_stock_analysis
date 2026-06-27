@@ -1,43 +1,43 @@
-# LLM 服务商配置指南
+# LLM Provider Configuration Guide
 
-本文面向首次配置用户，说明如何选择 LLM 配置方式、如何把 Web 设置页「AI 模型配置」预设映射到 `.env` / GitHub Actions，以及如何处理常见检测错误。
+This document is for first-time configuration users, explaining how to choose the LLM configuration method, how to map the Web settings page "AI Model Configuration" presets to `.env` / GitHub Actions, and how to handle common check errors.
 
-> 本页未引入新的外部 provider、模型名或 Base URL 兼容行为，仅整理配置参考与官方来源；实际兼容性仍以仓库当前运行时依赖与测试结论为准。
+> This page does not introduce new external providers, model names, or Base URL compatibility behaviors. It only organizes configuration references and official sources; actual compatibility is still subject to the repository's current runtime dependencies and test conclusions.
 
-> - 运行时基础：`requirements.txt` 当前锁定 `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0`，兼容语义以该版本约束下实现为准。
-> - 验证闭环：系统配置链路回归见 `tests/test_system_config_service.py` 与 `tests/test_system_config_api.py`，`Web` 侧配置页交互回归见现有组件测试用例。
-> - 回退路径：保留旧变量不做自动迁移；可通过 Web/桌面导出备份后 `POST /api/v1/system/config/import` 回滚，或手动恢复历史 `LLM_*` / `LITELLM_*` / `AGENT_*` / `VISION_MODEL` 配置。
+> - Runtime Base: `requirements.txt` currently locks `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0`, and compatibility semantics are subject to the implementation under this version constraint.
+> - Verification Loop: System configuration path regression can be found in `tests/test_system_config_service.py` and `tests/test_system_config_api.py`. Web side configuration page interaction regression can be found in the existing component test cases.
+> - Fallback Path: Keep old variables without automatic migration; you can roll back via Web/Desktop export backup followed by `POST /api/v1/system/config/import`, or manually restore historical `LLM_*` / `LITELLM_*` / `AGENT_*` / `VISION_MODEL` configurations.
 
-实际可用模型、额度、区域限制和价格以各服务商控制台为准；如果模型列表拉取失败，可在 Web 中手动填写模型名。Web 设置页展示的 provider 能力标签、官方来源链接和配置注意事项来自静态 provider template，仅用于配置参考，不代表运行时能力已验证通过。
+Actually available models, quotas, regional restrictions, and prices are subject to the consoles of each provider. If the model list retrieval fails, the model name can be filled in manually in the Web interface. The provider capability tags, official source links, and configuration notes displayed on the Web settings page are from static provider templates. They are for configuration reference only and do not represent that runtime capabilities have been verified.
 
-## 先选配置方式
+## Choose Configuration Method First
 
-| 方式 | 适合谁 | 主要变量 | 说明 |
+| Method | Who is it for | Key Variables | Description |
 | --- | --- | --- | --- |
-| 极简 legacy | 只想快速跑通一个模型的用户 | `LITELLM_MODEL` + 对应 provider key | 最少变量，适合本地快速开始；不适合复杂 fallback。 |
-| Channels | 需要多个 provider、多个 key 或 fallback 的用户 | `LLM_CHANNELS` + `LLM_<CHANNEL>_*` | 推荐默认路径；Web 设置页保存的也是这一层配置。 |
-| YAML | 熟悉 LiteLLM 路由、负载均衡和企业网关的用户 | `LITELLM_CONFIG` / `LITELLM_CONFIG_YAML` | 优先级最高；一旦有效生效，Channels 和 legacy 不再参与本次请求。 |
+| Minimalist legacy | Users who just want to quickly run a single model | `LITELLM_MODEL` + corresponding provider key | Minimum variables, suitable for local quick start; not suitable for complex fallbacks. |
+| Channels | Users who need multiple providers, multiple keys, or fallbacks | `LLM_CHANNELS` + `LLM_<CHANNEL>_*` | Recommended default path; the Web settings page also saves configurations at this layer. |
+| YAML | Users familiar with LiteLLM routing, load balancing, and enterprise gateways | `LITELLM_CONFIG` / `LITELLM_CONFIG_YAML` | Highest priority; once effectively active, Channels and legacy will no longer participate in the request. |
 
-优先级保持不变：`LITELLM_CONFIG` / `LITELLM_CONFIG_YAML` > `LLM_CHANNELS` > legacy provider keys。P4 只补文档，不迁移、不清空、不静默改写旧配置。
+The priority remains unchanged: `LITELLM_CONFIG` / `LITELLM_CONFIG_YAML` > `LLM_CHANNELS` > legacy provider keys. P4 only adds documentation, and does not migrate, clear, or silently rewrite old configurations.
 
-Generation backend 配置是更外层的运行时选择契约。Phase 2 支持 `GENERATION_BACKEND=litellm|codex_cli`，但 `codex_cli` 是本地 CLI backend，不是 LiteLLM provider；不要配置成 `LITELLM_MODEL=codex_cli/...`。`codex_cli` preset 使用 `codex exec --output-last-message <temp-file> -` 读取最终响应；Codex CLI 仍会把同一最终响应打印到 stdout，DSA 会从 stdout 诊断预览和输出大小统计中剔除这份重复内容。诊断 stdout/stderr 与最终响应一起受 `GENERATION_BACKEND_MAX_OUTPUT_BYTES` 总上限约束，超限时返回结构化 `output_too_large`。官方依据见 [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive) 与 [Codex CLI command line options](https://developers.openai.com/codex/cli/reference)；本仓库当前只验证 `codex-cli 0.142.0`，不声明更宽最低版本。`GENERATION_FALLBACK_BACKEND=` 空值会在本地 `.env` 禁用 backend-level fallback，未配置时默认回退到 `litellm`；默认 GitHub Actions workflow 未配置该变量时会显式使用 `litellm`，如需禁用 fallback 可设为 primary backend 走 self no-op。Agent 工具调用仍使用 LiteLLM；Web 设置页只暴露 `AGENT_GENERATION_BACKEND=auto|litellm`，手写 `codex_cli` 不会启用 text-only Agent mode，只会返回明确 unsupported tool-calling 诊断。
+The generation backend configuration is a outer-layer runtime choice contract. Phase 2 supports `GENERATION_BACKEND=litellm|codex_cli`, but `codex_cli` is a local CLI backend, not a LiteLLM provider; do not configure it as `LITELLM_MODEL=codex_cli/...`. The `codex_cli` preset uses `codex exec --output-last-message <temp-file> -` to read the final response. Codex CLI will still print the same final response to stdout, and DSA will exclude this duplicate content from stdout diagnostic previews and output size statistics. Diagnostics of stdout/stderr along with the final response are together constrained by the `GENERATION_BACKEND_MAX_OUTPUT_BYTES` total limit, returning a structured `output_too_large` error when exceeded. Official references can be found at [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive) and [Codex CLI command line options](https://developers.openai.com/codex/cli/reference). This repository currently only verifies `codex-cli 0.142.0` and does not declare a wider minimum version. An empty `GENERATION_FALLBACK_BACKEND=` value will disable backend-level fallback in local `.env`, defaulting back to `litellm` if unconfigured. The default GitHub Actions workflow will explicitly use `litellm` if this variable is unconfigured; to disable fallback, you can set it to the primary backend to perform a self no-op. Agent tool calls still use LiteLLM; the Web settings page only exposes `AGENT_GENERATION_BACKEND=auto|litellm`, and manually typing `codex_cli` will not enable text-only Agent mode, but will instead return a clear unsupported tool-calling diagnostic.
 
-本地 CLI Backend 不等于离线模型。Docker、云服务器和 CI 不天然拥有本机 CLI 登录态；DSA 不读取 Codex credential 文件，但子进程可能使用 CLI 自身登录态，股票代码、新闻、持仓上下文、分析 prompt 和报告草稿可能被对应 CLI 背后的服务处理。
+Local CLI Backend does not mean offline models. Docker, cloud servers, and CI do not naturally possess local CLI login sessions. DSA does not read Codex credential files, but subprocesses may use the CLI's own login state. Stock codes, news, holdings context, analysis prompts, and report drafts might be processed by the services behind the corresponding CLI.
 
-## Web 设置页路径
+## Web Settings Page Path
 
-推荐优先使用 Web 设置页完成 Channels 配置：
+It is recommended to prioritize using the Web settings page to complete the Channels configuration:
 
-1. 打开设置页的「AI 模型配置」。
-2. 在「快速添加渠道」选择服务商预设。
-3. 填入 API Key，必要时点击「获取模型」。
-4. 选择主模型、Agent 主模型、备选模型和 Vision 模型后保存。
-5. 点击「测试连接」确认鉴权、模型名、额度和响应格式正常。
-6. 如需确认 JSON / tools / stream / vision 能力，手动勾选「运行时能力检测」后再触发；该检测会产生真实 LLM 请求，结果只代表当前账号、模型和 endpoint 的一次 best-effort 检测，不会写回 `.env`，也不会阻止保存。
+1. Open the "AI Model Configuration" section of the settings page.
+2. Select the provider preset in "Quick Add Channel".
+3. Fill in the API Key, and click "Get Models" if necessary.
+4. Select the primary model, Agent primary model, fallback model, and Vision model, then save.
+5. Click "Test Connection" to confirm authentication, model names, quota, and response formats are normal.
+6. To confirm JSON / tools / stream / vision capabilities, manually check "Runtime Capability Detection" before triggering. This detection produces real LLM requests, and the result only represents a single best-effort detection for the current account, model, and endpoint. It will not write back to `.env` nor block saving.
 
-## Channels 示例
+## Channels Examples
 
-### DeepSeek 官方渠道
+### DeepSeek Official Channel
 
 ```env
 LLM_CHANNELS=deepseek
@@ -48,7 +48,7 @@ LLM_DEEPSEEK_MODELS=deepseek-v4-flash,deepseek-v4-pro
 LITELLM_MODEL=deepseek/deepseek-v4-flash
 ```
 
-### OpenAI-compatible 聚合或自定义网关
+### OpenAI-compatible Aggregated or Custom Gateway
 
 ```env
 LLM_CHANNELS=my_proxy
@@ -58,131 +58,131 @@ LLM_MY_PROXY_API_KEY=sk-xxx
 LLM_MY_PROXY_MODELS=gpt-5.5,claude-sonnet-4-6
 ```
 
-OpenAI-compatible Base URL 只填到服务商兼容入口，不额外拼接 `/chat/completions`。本地 `.env`、Docker 和自托管脚本可以直接使用自定义 channel；GitHub Actions 需要 workflow 显式透传同名 `LLM_MY_PROXY_*` 变量。
-小米 MiMo 示例同理：适用于本地 `.env`、Docker 或自托管脚本；若在 GitHub Actions 使用 `LLM_CHANNELS=mimo`，需要在 workflow 中手动补齐 `LLM_MIMO_*` 映射后方可生效。
+OpenAI-compatible Base URL should only be filled up to the provider compatibility entry point, without appending `/chat/completions`. Local `.env`, Docker, and self-hosted scripts can directly use custom channels. GitHub Actions requires the workflow to explicitly pass variables with the same name `LLM_MY_PROXY_*`.
+The same applies to the Xiaomi MiMo example: suitable for local `.env`, Docker, or self-hosted scripts. If using `LLM_CHANNELS=mimo` in GitHub Actions, you need to manually add `LLM_MIMO_*` mapping in the workflow for it to take effect.
 
-## 常用服务商预设
+## Common Provider Presets
 
-| 服务商 | 渠道名 | 协议 | Base URL | 模型示例 |
+| Provider | Channel Name | Protocol | Base URL | Model Examples |
 | --- | --- | --- | --- | --- |
 | AIHubmix | `aihubmix` | `openai` | `https://aihubmix.com/v1` | `gpt-5.5,claude-sonnet-4-6,gemini-3.1-pro-preview` |
-| Anspire Open | `anspire` | `openai` | `https://open-gateway.anspire.cn/v6`（示例） | `Doubao-Seed-2.0-lite,Doubao-Seed-2.0-pro,qwen3.5-flash,MiniMax-M2.7`（示例） |
+| Anspire Open | `anspire` | `openai` | `https://open-gateway.anspire.cn/v6` (Example) | `Doubao-Seed-2.0-lite,Doubao-Seed-2.0-pro,qwen3.5-flash,MiniMax-M2.7` (Example) |
 | OpenAI | `openai` | `openai` | `https://api.openai.com/v1` | `gpt-5.5,gpt-5.4-mini` |
 | DeepSeek | `deepseek` | `deepseek` | `https://api.deepseek.com` | `deepseek-v4-flash,deepseek-v4-pro` |
-| Gemini | `gemini` | `gemini` | 留空 | `gemini-3.1-pro-preview,gemini-3-flash-preview` |
-| Anthropic Claude | `anthropic` | `anthropic` | 留空 | `claude-sonnet-4-6,claude-opus-4-7` |
+| Gemini | `gemini` | `gemini` | Leave blank | `gemini-3.1-pro-preview,gemini-3-flash-preview` |
+| Anthropic Claude | `anthropic` | `anthropic` | Leave blank | `claude-sonnet-4-6,claude-opus-4-7` |
 | Kimi / Moonshot | `moonshot` | `openai` | `https://api.moonshot.cn/v1` | `kimi-k2.6,kimi-k2.5` |
-| 通义千问 / DashScope | `dashscope` | `openai` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen3.6-plus,qwen3.6-flash` |
-| 智谱 GLM | `zhipu` | `openai` | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.1,glm-4.7-flash` |
+| Tongyi Qianwen / DashScope | `dashscope` | `openai` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen3.6-plus,qwen3.6-flash` |
+| Zhipu GLM | `zhipu` | `openai` | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.1,glm-4.7-flash` |
 | MiniMax | `minimax` | `openai` | `https://api.minimax.io/v1` | `MiniMax-M3,MiniMax-M2.7,MiniMax-M2.7-highspeed` |
-| 小米 MiMo | `mimo` | `openai` | 官方控制台提供（Actions 默认未映射） | 官方文档/控制台为准 |
-| 火山方舟 / 豆包 | `volcengine` | `openai` | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-seed-1-6-251015,doubao-seed-1-6-thinking-251015` |
-| 硅基流动 / SiliconFlow | `siliconflow` | `openai` | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V3.2,Qwen/Qwen3-235B-A22B-Thinking-2507` |
+| Xiaomi MiMo | `mimo` | `openai` | Provided by official console (Actions not mapped by default) | Subject to official docs/console |
+| Volcengine / Doubao | `volcengine` | `openai` | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-seed-1-6-251015,doubao-seed-1-6-thinking-251015` |
+| SiliconFlow | `siliconflow` | `openai` | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V3.2,Qwen/Qwen3-235B-A22B-Thinking-2507` |
 | OpenRouter | `openrouter` | `openai` | `https://openrouter.ai/api/v1` | `~anthropic/claude-sonnet-latest,~openai/gpt-latest` |
 | Ollama | `ollama` | `ollama` | `http://127.0.0.1:11434` | `llama3.2,qwen2.5` |
 
-## 官方来源与兼容性
+## Official Sources and Compatibility
 
-| 服务商 | 官方来源 | 兼容说明 |
+| Provider | Official Source | Compatibility Notes |
 | --- | --- | --- |
-| Anspire Open | [Anspire Open](https://open.anspire.cn/?share_code=QFBC0FYC) | `ANSPIRE_API_KEYS` 在未配置更高优先级 OpenAI-compatible 来源时可用于大模型网关与搜索；页面与 `.env` 默认示例为 `openai/Doubao-Seed-2.0-lite` + `https://open-gateway.anspire.cn/v6`，是否可用以控制台与模型权限为准。 |
-| OpenAI | [模型列表](https://platform.openai.com/docs/models) | 官方模型页建议从 `gpt-5.5` 开始，低延迟/低成本场景使用 `gpt-5.4-mini` 或 `gpt-5.4-nano`。 |
-| DeepSeek | [快速开始](https://api-docs.deepseek.com/) | 官方 OpenAI Base URL 为 `https://api.deepseek.com`；`deepseek-chat` / `deepseek-reasoner` 将于 2026-07-24 弃用，当前模板直接使用 `deepseek-v4-flash` / `deepseek-v4-pro`。 |
-| Gemini | [模型列表](https://ai.google.dev/gemini-api/docs/models) | Gemini 3.1 Pro / Gemini 3 Flash 仍为 preview；如需生产稳定性，可在控制台改回 2.5 稳定模型。 |
-| Anthropic Claude | [模型概览](https://docs.anthropic.com/en/docs/about-claude/models/all-models) | Claude 当前 API ID 包含 `claude-sonnet-4-6`、`claude-opus-4-7`；Sonnet 更适合作为默认性价比入口。 |
-| Kimi / Moonshot | [Kimi K2.6 快速开始](https://platform.kimi.com/docs/guide/kimi-k2-6-quickstart)、[模型列表](https://platform.kimi.com/docs/models) | 官方推荐 `kimi-k2.6`；`kimi-k2` 系列将在 2026-05-25 下线，旧 `moonshot-v1-*` 仅保留为稳定旧工作负载选择。 |
-| 通义千问 / DashScope | [文本生成](https://help.aliyun.com/zh/model-studio/text-generation-model/) | 百炼推荐 `qwen3.6-plus`，确认效果后可用 `qwen3.6-flash` 降低成本。 |
-| 智谱 GLM | [模型概览](https://docs.bigmodel.cn/cn/guide/start/model-overview)、[GLM-5.1](https://docs.bigmodel.cn/cn/guide/models/text/glm-5.1) | `glm-5.1` 是当前旗舰；`glm-4.7-flash` 作为轻量/免费模型示例。 |
-| MiniMax | [OpenAI API 兼容](https://platform.minimax.io/docs/api-reference/text-chat)、[获取模型列表](https://platform.minimax.io/docs/api-reference/models/openai/list-models)、[Pricing](https://platform.minimax.io/docs/guides/pricing-paygo) | 官方 OpenAI-compatible Base URL 为 `https://api.minimax.io/v1`，并列出 `MiniMax-M3`（默认，支持图片输入，官方支持最多 1M 输入上下文，pricing 区分 `<=512K` 与 `>512K` 输入两档价格）、`MiniMax-M2.7`、`MiniMax-M2.7-highspeed`，以及 Legacy 模型 `MiniMax-M2.5`。本仓库 fallback 成本估算保守按 `<=512K` 价格档注册 M3，并保留 M2.5 legacy 定价以兼容历史用户配置；中国区 Coding 工具场景可能使用 `.com`/Anthropic 专用入口，以控制台为准。 |
-| 小米 MiMo | 官方文档 / 控制台 | 当前按 OpenAI-compatible 方式接入，Base URL、模型名与权限以 MiMo 官方文档/控制台为准；`mimo` 渠道在仓库默认 workflow 中未显式映射，Actions 使用请按本文“GitHub Actions 配置”补齐自定义映射。 |
-| 火山方舟 / 豆包 | [在线推理（常规）](https://www.volcengine.com/docs/82379/2121998)、[模型列表](https://www.volcengine.com/docs/82379/1949118) | 官方示例使用 `https://ark.cn-beijing.volces.com/api/v3` 与 `doubao-seed-1-6-251015`；如使用 Coding Plan，请改用其专用 Base URL 和模型名，不要套用本表的在线推理模板。 |
-| SiliconFlow | [模型列表](https://docs.siliconflow.cn/quickstart/models)、[获取模型列表 API](https://docs.siliconflow.cn/cn/api-reference/models/get-model-list) | 平台模型实时更新且 `/models` 需要 API Key；模板只给常见新模型示例，保存前建议在 Web 设置页点击「获取模型」确认账号可见性。 |
-| OpenRouter | [Models API](https://openrouter.ai/docs/api/api-reference/models/get-models) | OpenRouter 支持 `~anthropic/claude-sonnet-latest`、`~openai/gpt-latest` 等 latest router alias；2026-05-03 的一次手动 live smoke 以 Claude Sonnet latest 作为默认示例通过，GPT latest 保留为可按账号权限切换的备选。 |
-| LiteLLM | [OpenAI-Compatible Endpoints](https://docs.litellm.ai/docs/providers/openai_compatible) | OpenAI-compatible 端点需要把运行时模型写成 `openai/<model>`，Base URL 只填到服务商兼容入口，不额外拼接 `/chat/completions`。 |
+| Anspire Open | [Anspire Open](https://open.anspire.cn/?share_code=QFBC0FYC) | `ANSPIRE_API_KEYS` can be used for LLM gateways and search when higher priority OpenAI-compatible sources are not configured. The page and `.env` default example is `openai/Doubao-Seed-2.0-lite` + `https://open-gateway.anspire.cn/v6`. Availability is subject to the console and model permissions. |
+| OpenAI | [Model List](https://platform.openai.com/docs/models) | The official model page suggests starting from `gpt-5.5`, and using `gpt-5.4-mini` or `gpt-5.4-nano` for low-latency/low-cost scenarios. |
+| DeepSeek | [Quick Start](https://api-docs.deepseek.com/) | The official OpenAI Base URL is `https://api.deepseek.com`. `deepseek-chat` / `deepseek-reasoner` will be deprecated on 2026-07-24. Current templates use `deepseek-v4-flash` / `deepseek-v4-pro` directly. |
+| Gemini | [Model List](https://ai.google.dev/gemini-api/docs/models) | Gemini 3.1 Pro / Gemini 3 Flash are still in preview; for production stability, you can change back to Gemini 2.5 stable models in the console. |
+| Anthropic Claude | [Model Overview](https://docs.anthropic.com/en/docs/about-claude/models/all-models) | Claude's current API IDs include `claude-sonnet-4-6` and `claude-opus-4-7`. Sonnet is more suitable as a default cost-performance entry point. |
+| Kimi / Moonshot | [Kimi K2.6 Quick Start](https://platform.kimi.com/docs/guide/kimi-k2-6-quickstart), [Model List](https://platform.kimi.com/docs/models) | Official recommends `kimi-k2.6`. The `kimi-k2` series will go offline on 2026-05-25. The old `moonshot-v1-*` models are kept only as choices for stable legacy workloads. |
+| Tongyi Qianwen / DashScope | [Text Generation](https://help.aliyun.com/zh/model-studio/text-generation-model/) | Model Studio recommends `qwen3.6-plus`. After confirming the effects, `qwen3.6-flash` can be used to reduce costs. |
+| Zhipu GLM | [Model Overview](https://docs.bigmodel.cn/cn/guide/start/model-overview), [GLM-5.1](https://docs.bigmodel.cn/cn/guide/models/text/glm-5.1) | `glm-5.1` is the current flagship; `glm-4.7-flash` serves as a lightweight/free model example. |
+| MiniMax | [OpenAI API Compatibility](https://platform.minimax.io/docs/api-reference/text-chat), [Get Models API](https://platform.minimax.io/docs/api-reference/models/openai/list-models), [Pricing](https://platform.minimax.io/docs/guides/pricing-paygo) | The official OpenAI-compatible Base URL is `https://api.minimax.io/v1`, listing `MiniMax-M3` (default, supports image input, officially supports up to 1M input context, pricing splits into two tiers: `<=512K` and `>512K` input), `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, and the Legacy model `MiniMax-M2.5`. This repository's fallback cost estimation conservatively registers M3 under the `<=512K` pricing tier, keeping the legacy pricing for M2.5 to support historical configurations. Under Chinese coding tool scenarios, `.com`/Anthropic dedicated endpoints may be used, subject to the console. |
+| Xiaomi MiMo | Official Docs / Console | Currently accessed via OpenAI-compatible mode. Base URL, model names, and permissions are subject to the MiMo official docs/console. The `mimo` channel is not explicitly mapped in the repository's default workflow. To use it in Actions, please follow the "GitHub Actions Configuration" section to add custom mappings. |
+| Volcengine / Doubao | [Online Inference (General)](https://www.volcengine.com/docs/82379/2121998), [Model List](https://www.volcengine.com/docs/82379/1949118) | Official example uses `https://ark.cn-beijing.volces.com/api/v3` and `doubao-seed-1-6-251015`. If using Coding Plan, please use its dedicated Base URL and model names; do not apply the online inference templates in this table. |
+| SiliconFlow | [Model List](https://docs.siliconflow.cn/quickstart/models), [Get Model List API](https://docs.siliconflow.cn/cn/api-reference/models/get-model-list) | Platform models are updated in real time, and `/models` requires an API Key. The template only provides examples of common new models. It is recommended to click "Get Models" on the Web settings page to confirm account visibility before saving. |
+| OpenRouter | [Models API](https://openrouter.ai/docs/api/api-reference/models/get-models) | OpenRouter supports latest router aliases like `~anthropic/claude-sonnet-latest` and `~openai/gpt-latest`. A manual live smoke test on 2026-05-03 passed with Claude Sonnet latest as the default example, while GPT latest remains as an alternative switchable based on account permissions. |
+| LiteLLM | [OpenAI-Compatible Endpoints](https://docs.litellm.ai/docs/providers/openai_compatible) | OpenAI-compatible endpoints require the runtime model to be written as `openai/<model>`. Base URL only fills up to the provider compatibility entry point, without appending `/chat/completions`. |
 
-本页预设只保证配置形状与当前依赖的 OpenAI-compatible 路由规则一致；实际连通性仍取决于服务商账号权限、地域、额度和模型开通状态。当前 LiteLLM 版本约束为 `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0`（见 `requirements.txt`），保留历史最低版本、显式排除 PyPI 事故版本，并避免未来大版本自动进入。
+The presets on this page only ensure the configuration shape aligns with the OpenAI-compatible routing rules of the current dependencies. Actual connectivity still depends on the provider account permissions, region, quota, and model activation status. The current LiteLLM version constraint is `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0` (see `requirements.txt`), keeping the historical minimum version, explicitly excluding PyPI incident versions, and avoiding automatic entry of future major versions.
 
-## OpenAI-compatible 与 LiteLLM 规则
+## OpenAI-compatible and LiteLLM Rules
 
-- OpenAI-compatible provider 的 channel `protocol` 通常是 `openai`。
-- 运行时模型名通常写成 `openai/<model>`；例如自定义网关里的 `gpt-5.5` 可以作为 `openai/gpt-5.5` 被 LiteLLM 路由。
-- `Qwen/...`、`deepseek-ai/...` 这类是服务商或模型仓库组织名前缀，不等同于 LiteLLM provider prefix；不要因为它们包含斜杠就误判为 `provider/model` 路由。
-- Base URL 只填官方或网关给出的兼容入口，通常到 `/v1`、`/api/v3` 或厂商文档指定路径；不要手动追加 `/chat/completions`。
-- 如果使用 YAML 模式，按 LiteLLM `model_list` / `litellm_params` 的原生语义配置；YAML 有效时优先级高于 Channels。
+- The channel `protocol` for OpenAI-compatible providers is usually `openai`.
+- The runtime model name is usually written as `openai/<model>`; for example, `gpt-5.5` in a custom gateway can be routed by LiteLLM as `openai/gpt-5.5`.
+- Names like `Qwen/...` and `deepseek-ai/...` are provider or model repository organization name prefixes, which are not equivalent to LiteLLM provider prefixes. Do not misinterpret them as `provider/model` routing simply because they contain slashes.
+- Base URL should only contain the compatible entry point provided by the vendor or gateway, typically ending in `/v1`, `/api/v3`, or the path specified in vendor docs. Do not manually append `/chat/completions`.
+- If using YAML mode, configure according to the native semantics of LiteLLM `model_list` / `litellm_params`. When YAML is active, its priority is higher than Channels.
 
-## GitHub Actions 配置
+## GitHub Actions Configuration
 
-仓库自带 `.github/workflows/00-daily-analysis.yml` 只会透传 workflow 中显式列出的环境变量。使用渠道模式时，先在 Repository Variables 或 Secrets 中设置 `LLM_CHANNELS`，再按渠道名补齐对应 `LLM_<CHANNEL>_*`。
+The repository's default `.github/workflows/00-daily-analysis.yml` will only pass through environment variables explicitly listed in the workflow. When using channel mode, first set `LLM_CHANNELS` in Repository Variables or Secrets, then complete the corresponding `LLM_<CHANNEL>_*` variables according to the channel name.
 
-| 字段 | 建议位置 | 说明 |
+| Field | Recommended Location | Description |
 | --- | --- | --- |
-| `LLM_CHANNELS` | Variables 或 Secrets | 逗号分隔渠道名，例如 `deepseek,minimax,volcengine`。 |
-| `LLM_<CHANNEL>_PROTOCOL` | Variables 或 Secrets | 非敏感，通常为 `openai`、`deepseek`、`gemini`、`anthropic` 或 `ollama`。 |
-| `LLM_<CHANNEL>_BASE_URL` | Variables 或 Secrets | 非敏感时优先放 Variables；私有网关地址可放 Secrets。 |
-| `LLM_<CHANNEL>_MODELS` | Variables 或 Secrets | 非敏感模型列表，逗号分隔。 |
-| `LLM_<CHANNEL>_ENABLED` | Variables 或 Secrets | 可选，未配置时默认启用；设为 `false` 可跳过该渠道。 |
-| `LLM_<CHANNEL>_API_KEY` / `LLM_<CHANNEL>_API_KEYS` | Secrets | 密钥字段必须放 Repository Secrets；同名 Variables 不会被 workflow 读取。 |
-| `LLM_<CHANNEL>_EXTRA_HEADERS` | Secrets 或 Variables | JSON 字符串；只要包含鉴权、租户、组织或私有网关信息，就应放 Secrets。 |
-| `LITELLM_CONFIG` | Variables 或 Secrets | YAML 文件路径；配合 `LITELLM_CONFIG_YAML` 使用时，workflow 会写入该路径。 |
-| `LITELLM_CONFIG_YAML` | Secrets 优先 | YAML 内容本身可能包含私有网关或 header，建议放 Secrets。 |
-| `LLM_USAGE_HMAC_SECRET` | Secrets | 可选；只有需要跨部署比较 usage message HMAC 时才配置同一个高熵随机密钥，例如 `openssl rand -hex 32`；不要放 Variables 或提交到版本控制。 |
-| `LLM_USAGE_HMAC_KEY_VERSION` | Variables 或 Secrets | 可选；轮换 `LLM_USAGE_HMAC_SECRET` 时同步更新版本标签，避免误比较不同密钥生成的 HMAC。 |
+| `LLM_CHANNELS` | Variables or Secrets | Comma-separated channel names, e.g., `deepseek,minimax,volcengine`. |
+| `LLM_<CHANNEL>_PROTOCOL` | Variables or Secrets | Non-sensitive, typically `openai`, `deepseek`, `gemini`, `anthropic`, or `ollama`. |
+| `LLM_<CHANNEL>_BASE_URL` | Variables or Secrets | Prefer Variables for non-sensitive values; private gateway addresses can be placed in Secrets. |
+| `LLM_<CHANNEL>_MODELS` | Variables or Secrets | Non-sensitive model list, comma-separated. |
+| `LLM_<CHANNEL>_ENABLED` | Variables or Secrets | Optional, enabled by default when unconfigured; set to `false` to skip the channel. |
+| `LLM_<CHANNEL>_API_KEY` / `LLM_<CHANNEL>_API_KEYS` | Secrets | Key fields must be placed in Repository Secrets; same-name Variables will not be read by the workflow. |
+| `LLM_<CHANNEL>_EXTRA_HEADERS` | Secrets or Variables | JSON string; should be placed in Secrets if it contains auth, tenant, organization, or private gateway details. |
+| `LITELLM_CONFIG` | Variables or Secrets | YAML file path; when used with `LITELLM_CONFIG_YAML`, the workflow will write to this path. |
+| `LITELLM_CONFIG_YAML` | Secrets Preferred | The YAML content itself may contain private gateways or headers; recommended to place in Secrets. |
+| `LLM_USAGE_HMAC_SECRET` | Secrets | Optional; configure the same high-entropy random key (e.g., `openssl rand -hex 32`) only when you need to compare usage message HMACs across different deployments. Do not place in Variables or commit to version control. |
+| `LLM_USAGE_HMAC_KEY_VERSION` | Variables or Secrets | Optional; update the version tag when rotating `LLM_USAGE_HMAC_SECRET` to avoid comparing HMACs generated by different keys. |
 
-默认 workflow 已显式映射 `primary`、`secondary`、`aihubmix`、`anspire`、`deepseek`、`dashscope`、`zhipu`、`moonshot`、`minimax`、`volcengine`、`siliconflow`、`openrouter`、`gemini`、`anthropic`、`openai`、`ollama`；`mimo` 未在默认 workflow 中映射。若使用 `mimo`（或任何未列渠道名），除了在 Variables/Secrets 配置同名 `LLM_<CHANNEL>_*` 外，还需在 workflow 中同步补齐对应 env 映射；本地 `.env`、Docker 和自托管脚本不受这个限制。
+The default workflow explicitly maps `primary`, `secondary`, `aihubmix`, `anspire`, `deepseek`, `dashscope`, `zhipu`, `moonshot`, `minimax`, `volcengine`, `siliconflow`, `openrouter`, `gemini`, `anthropic`, `openai`, `ollama`. `mimo` is not mapped in the default workflow. If using `mimo` (or any unlisted channel name), in addition to configuring the corresponding `LLM_<CHANNEL>_*` variables in Variables/Secrets, you must also add the corresponding env mapping in the workflow. Local `.env`, Docker, and self-hosted scripts do not have this restriction.
 
-回滚 HMAC 遥测显式配置时，可移除 `LLM_USAGE_HMAC_SECRET` 并恢复或删除 `LLM_USAGE_HMAC_KEY_VERSION`；留空后系统会回到本地生成 `.llm_usage_hmac_secret` 的默认行为。
+When rolling back the HMAC telemetry explicit configuration, you can remove `LLM_USAGE_HMAC_SECRET` and restore or delete `LLM_USAGE_HMAC_KEY_VERSION`. When left blank, the system will fall back to the default behavior of generating `.llm_usage_hmac_secret` locally.
 
-Ollama 默认 Base URL `http://127.0.0.1:11434` 主要面向本地、Docker 或能访问该服务的 self-hosted runner。GitHub-hosted runner 通常没有本地 Ollama 服务，直接配置 `LLM_CHANNELS=ollama` 大概率会连接失败。
+Ollama's default Base URL `http://127.0.0.1:11434` is mainly for local, Docker, or self-hosted runners that can access the service. GitHub-hosted runners usually do not have a local Ollama service, and configuring `LLM_CHANNELS=ollama` will likely fail to connect.
 
-## 常见错误与处理建议
+## Common Errors and Handling Recommendations
 
-| `details.reason` / 现象 | 常见原因 | 建议处理 |
+| `details.reason` / Symptom | Common Cause | Handling Recommendation |
 | --- | --- | --- |
-| `missing_api_key` | API Key 为空，或 `API_KEYS` 逗号分隔后没有任何非空片段。 | 填入至少一个有效 key；本地 Ollama 或 localhost 兼容服务除外。 |
-| `api_key_rejected` | 服务商返回 401 / 403，key 无效、权限不足或项目未开通。 | 重新复制 key，检查账号项目、组织、区域和模型权限。 |
-| `insufficient_balance` | 余额不足、账单未开通或套餐额度耗尽。 | 到服务商控制台确认余额、账单状态和模型套餐。 |
-| `quota_exceeded` | 账号或组织配额耗尽。 | 检查套餐、项目额度、组织额度和服务商账单页。 |
-| `rate_limit` | RPM / TPM / 并发限制触发。 | 降低并发，换轻量模型，或在控制台提升限额。 |
-| `timeout` | 请求超时，可能是网络慢、服务商响应慢或本地服务无响应。 | 检查代理、防火墙、Base URL、模型冷启动和 timeout 设置。 |
-| `dns_error` | 域名无法解析。 | 检查 Base URL 拼写、DNS、代理和运行环境网络。 |
-| `tls_error` | TLS 证书、代理或中间人证书异常。 | 检查 HTTPS 证书链、公司代理、自签证书和系统时间。 |
-| `connection_refused` | 目标端口无服务，或本地服务未启动。 | 检查 Base URL、端口、防火墙；Ollama 确认本机或 runner 能访问服务。 |
-| `endpoint_not_found` | `/models` 或 chat endpoint 路径不存在。 | 确认 Base URL 是否填到兼容入口，不要多拼或少拼厂商要求的路径。 |
-| `invalid_url` | base_url 包含不受支持形态（空白/控制字符、反斜杠、`userinfo@host` 等）或解析语义不安全。 | 清理 `LLM_<CHANNEL>_BASE_URL`（建议先置空/删除该变量），保持 provider 默认入口；如需固定网关请先按官方兼容示例填写。 |
-| `model_access_denied` | 基于已观测 provider 文案的 best-effort 模型可用性归类：模型可能被禁用、未开通、账号不可见或当前 key 无权限访问。 | 先查看测试结果里的“本次测试模型”，在服务商控制台确认该模型已开通；必要时调整模型顺序、移除不可用模型，或点击「获取模型」核对账号可见模型。 |
-| `provider_blocked` | 服务商或中转网关明确拦截了本次请求，可能来自账号风控、地域、请求来源、模型权限、代理商策略或内容安全策略。 | 先查看测试结果里的“本次测试模型”和服务商控制台日志；检查账号/项目状态、地域或来源限制、网关策略和内容安全规则，而不是优先排查 Base URL、TLS 或本地网络。 |
-| `provider_prefix_mismatch` | LiteLLM provider prefix 与渠道协议不匹配。 | OpenAI-compatible 渠道通常使用 `openai/<model>`；不要把 `Qwen/...`、`deepseek-ai/...` 误当 provider prefix。 |
-| `non_json` | 服务商返回非 JSON 或代理返回 HTML / 文本错误页。 | 检查 Base URL、网关路径、代理错误页和 Chat Completions 兼容入口。 |
-| `null_response` | LiteLLM 没有返回可解析响应对象。 | 检查 provider 是否兼容 Chat Completions，必要时换模型或 endpoint 重试。 |
-| `null_content` | Chat completion 返回成功但 `content` 为空。 | 换用兼容文本输出的模型，或检查是否强制 tool / vision 响应。 |
-| `malformed_choices` | 响应缺少兼容的 `choices` 结构。 | 确认 endpoint 是 Chat Completions 兼容接口，不是 Embeddings、Responses 或其它协议入口。 |
-| `capability_unsupported` | JSON / tools / stream / vision smoke 参数不被当前模型或 endpoint 支持。 | 换支持该能力的模型，或把结果视为当前账号、模型和 endpoint 的一次能力诊断，不代表 provider 全局不支持。 |
-| `unknown_error` | 服务商或客户端抛出未能细分的异常。 | 先查看 `details.message` / 日志中的原始错误，再按网络、鉴权、模型名和额度逐项排查。 |
+| `missing_api_key` | API Key is empty, or no non-empty segment remains after splitting `API_KEYS` by commas. | Fill in at least one valid key; except for local Ollama or localhost compatible services. |
+| `api_key_rejected` | Provider returns 401 / 403, key is invalid, permissions are insufficient, or project is not activated. | Re-copy the key, check account project, organization, region, and model permissions. |
+| `insufficient_balance` | Insufficient balance, billing not activated, or package quota exhausted. | Confirm balance, billing status, and model packages in the provider console. |
+| `quota_exceeded` | Account or organization quota exhausted. | Check packages, project limits, organization limits, and the provider billing page. |
+| `rate_limit` | RPM / TPM / concurrency limits triggered. | Reduce concurrency, switch to a lightweight model, or raise limits in the console. |
+| `timeout` | Request timeout, which could be due to a slow network, slow provider response, or unresponsive local service. | Check proxies, firewalls, Base URL, model cold starts, and timeout settings. |
+| `dns_error` | Domain name cannot be resolved. | Check Base URL spelling, DNS, proxies, and running environment network. |
+| `tls_error` | TLS certificate, proxy, or man-in-the-middle certificate exception. | Check HTTPS certificate chain, corporate proxy, self-signed certificates, and system time. |
+| `connection_refused` | No service on target port, or local service is not started. | Check Base URL, ports, firewalls; for Ollama, confirm local machine or runner can access the service. |
+| `endpoint_not_found` | `/models` or chat endpoint path does not exist. | Confirm if the Base URL is filled up to the compatible entry point, without adding or missing vendor-required paths. |
+| `invalid_url` | `base_url` contains unsupported forms (spaces/control characters, backslashes, `userinfo@host`, etc.) or insecure parsing semantics. | Clean up `LLM_<CHANNEL>_BASE_URL` (recommended to clear/delete this variable first), keeping the provider's default entry point; if a fixed gateway is needed, fill it in according to the official compatibility examples first. |
+| `model_access_denied` | Best-effort model availability categorization based on observed provider messages: model might be disabled, not activated, invisible to the account, or the current key has no access. | Check the "Tested Model" in the test results, and confirm the model is activated in the provider console. Adjust model order, remove unavailable models, or click "Get Models" to verify account-visible models if necessary. |
+| `provider_blocked` | The provider or transit gateway explicitly blocked this request, possibly due to account risk control, region, request source, model permissions, agent policies, or content security policies. | Check the "Tested Model" in test results and provider console logs. Check account/project status, region or source restrictions, gateway policies, and content security rules, rather than prioritizing Base URL, TLS, or local network troubleshooting. |
+| `provider_prefix_mismatch` | LiteLLM provider prefix does not match the channel protocol. | OpenAI-compatible channels typically use `openai/<model>`. Do not mistake `Qwen/...` or `deepseek-ai/...` as provider prefixes. |
+| `non_json` | The provider returns non-JSON or the proxy returns an HTML / text error page. | Check Base URL, gateway path, proxy error pages, and Chat Completions compatibility entry points. |
+| `null_response` | LiteLLM did not return a parseable response object. | Check if the provider is compatible with Chat Completions; switch models or endpoints to retry if necessary. |
+| `null_content` | Chat completion returned successfully but `content` is empty. | Switch to a model that supports text output, or check if tool / vision response is forced. |
+| `malformed_choices` | Response is missing the compatible `choices` structure. | Confirm the endpoint is a Chat Completions compatible interface, not Embeddings, Responses, or other protocol entry points. |
+| `capability_unsupported` | JSON / tools / stream / vision smoke parameters are not supported by the current model or endpoint. | Switch to a model supporting the capability, or treat the result as a capability diagnostic for the current account, model, and endpoint, which does not represent lack of support by the provider globally. |
+| `unknown_error` | The provider or client threw an uncategorized exception. | Look at the original error in `details.message` / logs first, then troubleshoot sequentially by network, authentication, model name, and quota. |
 
-完整分类逻辑以 `src/services/system_config_service.py` 中的错误分类实现为准。
+The complete classification logic is subject to the error classification implementation in `src/services/system_config_service.py`.
 
-`model_access_denied` 不是跨 provider 的官方错误码映射。该分类的可复核依据包括：
+`model_access_denied` is not an official error code mapping across providers. The reviewable evidence for this classification includes:
 
-- SiliconFlow 官方错误处理文档要求接口错误排查时记录 HTTP 错误码和 `message`，说明 403 表示余额不足或权限不够，其他情况参考报错 `message`，并建议换一个模型确认问题是否仍存在（中文：<https://docs.siliconflow.cn/cn/faqs/error-code>；英文：<https://docs.siliconflow.cn/en/faqs/error-code>）。
-- Issue #1208 中真实脱敏样例来自 SiliconFlow / OpenAI Compatible 渠道测试，经 LiteLLM 返回 `litellm.APIError: APIError: OpenAIException - Model disabled.`。
-- 线上复核记录（2026-05-06T16:21:21Z）：在 `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0` 约束下，本地验证环境为 Python `3.13.12`、LiteLLM `1.82.3`、Base URL `https://api.siliconflow.cn/v1`、模型 `Qwen/Qwen3-235B-A22B-Thinking-2507`。直连 SiliconFlow Chat Completions 返回 HTTP `403`，响应体为 `{"code":30003,"message":"Model disabled.","data":null}`；同一模型通过 LiteLLM `completion(model="openai/Qwen/Qwen3-235B-A22B-Thinking-2507")` 返回 `APIError: OpenAIException - Model disabled.`。
+- SiliconFlow's official error handling documentation requires recording the HTTP error code and `message` during interface error troubleshooting. It states that 403 indicates insufficient balance or permissions, and other cases should refer to the error `message`, recommending switching to another model to confirm if the issue persists (Chinese: <https://docs.siliconflow.cn/cn/faqs/error-code>; English: <https://docs.siliconflow.cn/en/faqs/error-code>).
+- In Issue #1208, a real sanitized sample from a SiliconFlow / OpenAI Compatible channel test returned `litellm.APIError: APIError: OpenAIException - Model disabled.` via LiteLLM.
+- Online review record (2026-05-06T16:21:21Z): Under `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0` constraints, local verification environment is Python `3.13.12`, LiteLLM `1.82.3`, Base URL `https://api.siliconflow.cn/v1`, model `Qwen/Qwen3-235B-A22B-Thinking-2507`. Direct connection to SiliconFlow Chat Completions returns HTTP `403` with response body `{"code":30003,"message":"Model disabled.","data":null}`. The same model via LiteLLM `completion(model="openai/Qwen/Qwen3-235B-A22B-Thinking-2507")` returns `APIError: OpenAIException - Model disabled.`.
 
-因此当前运行时把该已观测 provider `message` 作为 best-effort 模型可用性诊断，而不是把它声明为官方跨 provider 错误码。实现仅在错误文本同时包含 `model` 和明确权限、禁用或不可用信号时进入该诊断；未覆盖或语义不同的 provider 文案会继续走既有兜底诊断。`provider_blocked` 同样是基于明确拦截文案的 best-effort 诊断，用于区分服务商/网关策略拦截与本地网络、TLS 或模型不可用问题。
+Therefore, the current runtime treats this observed provider `message` as a best-effort model availability diagnostic rather than declaring it as an official cross-provider error code. The implementation only enters this diagnosis when the error text contains both `model` and a clear authorization, disablement, or unavailability signal; unmapped or semantically different provider texts will continue to go to the existing default diagnosis. `provider_blocked` is also a best-effort diagnostic based on explicit blocking text, used to distinguish provider/gateway policy blocks from local network, TLS, or model unavailability issues.
 
-## 运行时能力检测边界
+## Runtime Capability Detection Boundaries
 
-- JSON / tools / stream / vision smoke 必须在 Web 中显式触发。
-- 检测会产生真实 LLM 请求，可能带来 token / 图像输入费用、RPM/TPM 限流、余额不足或超时。
-- 检测结果只代表当前账号、模型和 endpoint 的一次 best-effort 运行时结果。
-- 检测结果不会写回 `.env`，也不会阻止保存配置。
-- 能力检测失败不等于 provider 全局不支持；失败可能来自账号权限、模型未开通、endpoint 区域、余额、服务商兼容层或 LiteLLM 转换路径。
-- 当前实现未对所有真实 provider 做在线 smoke，兼容依据是 `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0`（见 `requirements.txt`）、[LiteLLM Python SDK / OpenAI I/O format](https://docs.litellm.ai/)、[LiteLLM OpenAI-compatible 路由](https://docs.litellm.ai/docs/providers/openai_compatible)，以及 OpenAI Chat Completions 的 [JSON mode](https://platform.openai.com/docs/guides/structured-outputs?api-mode=chat)、[tool calling](https://platform.openai.com/docs/guides/function-calling?api-mode=chat)、[streaming](https://platform.openai.com/docs/guides/streaming-responses?api-mode=chat) 和 [vision input](https://platform.openai.com/docs/guides/images-vision?api-mode=chat) 请求形状。
+- JSON / tools / stream / vision smoke tests must be explicitly triggered in the Web interface.
+- Detection generates real LLM requests, which may incur token / image input charges, RPM/TPM limits, insufficient balance, or timeouts.
+- Detection results only represent a single best-effort runtime result for the current account, model, and endpoint.
+- Detection results will not write back to `.env`, nor will they prevent saving configurations.
+- Capability detection failure is not equal to global lack of support by the provider. Failure may stem from account permissions, model not activated, endpoint region, balance, provider compatibility layer, or LiteLLM conversion path.
+- The current implementation does not perform online smoke tests for all real providers. Compatibility is based on `litellm>=1.80.10,!=1.82.7,!=1.82.8,<2.0.0` (see `requirements.txt`), [LiteLLM Python SDK / OpenAI I/O format](https://docs.litellm.ai/), [LiteLLM OpenAI-compatible routing](https://docs.litellm.ai/docs/providers/openai_compatible), and the request shapes for OpenAI Chat Completions [JSON mode](https://platform.openai.com/docs/guides/structured-outputs?api-mode=chat), [tool calling](https://platform.openai.com/docs/guides/function-calling?api-mode=chat), [streaming](https://platform.openai.com/docs/guides/streaming-responses?api-mode=chat), and [vision input](https://platform.openai.com/docs/guides/images-vision?api-mode=chat).
 
-## 回滚方式
+## Rollback Methods
 
-- Web 设置页：删除或禁用对应 channel，重新选择旧的主模型 / Agent 模型 / fallback。
-- `.env`：恢复备份中的 `LLM_*`、`LITELLM_MODEL`、`AGENT_LITELLM_MODEL`、`VISION_MODEL`、`LITELLM_FALLBACK_MODELS`。
-- 从 Channels 回到 legacy：删除或清空 `LLM_CHANNELS`，保留 legacy provider key 和 `LITELLM_MODEL`。
-- 从 YAML 回到 Channels / legacy：移除 `LITELLM_CONFIG` / `LITELLM_CONFIG_YAML`，重启后下层配置重新生效。
-- WebUI / 桌面端：使用系统设置中导出的配置备份恢复。
-- PR 回滚：revert 对应 docs PR；P4 不涉及配置、数据或代码迁移。
+- Web settings page: Delete or disable the corresponding channel, then reselect the old primary model / Agent model / fallback.
+- `.env`: Restore `LLM_*`, `LITELLM_MODEL`, `AGENT_LITELLM_MODEL`, `VISION_MODEL`, `LITELLM_FALLBACK_MODELS` from the backup.
+- Back from Channels to legacy: Delete or empty `LLM_CHANNELS`, keeping the legacy provider key and `LITELLM_MODEL`.
+- Back from YAML to Channels / legacy: Remove `LITELLM_CONFIG` / `LITELLM_CONFIG_YAML`; lower-layer configurations will take effect again after restarting.
+- WebUI / Desktop: Restore using the configuration backup exported in System Settings.
+- PR Rollback: Revert the corresponding docs PR; P4 does not involve configuration, data, or code migration.

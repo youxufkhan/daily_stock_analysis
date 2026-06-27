@@ -1,10 +1,10 @@
 # Repository Claude Skills
 
-本目录存放仓库级协作 skills，属于版本库资产。
+This directory stores repository-level collaboration skills, which are version control assets.
 
-- 规则真源：仓库根目录 `AGENTS.md`
-- 兼容入口：根目录 `CLAUDE.md`（应为指向 `AGENTS.md` 的软链接）
-- 本目录中的 skill 需要与 `AGENTS.md` 保持一致
-- `.claude/reviews/` 属于本地分析产物，不作为规则真源
+- True Source of Rules: Repository root directory `AGENTS.md`
+- Compatibility Entry: Root directory `CLAUDE.md` (should be a soft link pointing to `AGENTS.md`)
+- Skills in this directory must remain consistent with `AGENTS.md`
+- `.claude/reviews/` belongs to local analysis outputs and is not a true source of rules
 
-如果未来需要兼容其他 agent 目录（如 `.agents/skills/` 或 `.github/skills/`），应先明确单一真源，再通过脚本或镜像同步，而不是手工长期维护多份同义内容。
+If it is necessary to support other agent directories (such as `.agents/skills/` or `.github/skills/`) in the future, a single true source should be identified first, and synchronization should be performed via scripts or mirrors, rather than manually maintaining multiple synonymous versions in the long term.

@@ -1,40 +1,40 @@
-# 运行诊断与数据可靠性 1.0（Phase 3）
+# Run Diagnostics and Data Reliability 1.0 (Phase 3)
 
-本文档记录 #1391 Phase 3 的交付范围：在不新增配置的前提下，补齐运行诊断可见性并将历史排障信息回填到后端上下文快照，便于自部署环境快速定位异常。
+This document records the delivery scope of #1391 Phase 3: without adding new configurations, complete the visibility of run diagnostics and backfill historical troubleshooting information into the backend context snapshot, facilitating rapid localization of anomalies in self-deployed environments.
 
-## 本轮范围
+## Current Round Scope
 
-- 历史报告详情新增默认折叠的「运行诊断 / 数据可靠性」区域；#1523 后 Web 展示标题调整为「运行诊断 / 运行状态」，历史阶段标题不变。
-- 任务面板对进行中任务展示默认折叠的 trace 信息，便于和后端日志、SSE、历史报告诊断串联。
-- 历史报告通过只读接口拉取诊断摘要：
+- A default-collapsed "Run Diagnostics / Data Reliability" section is added to the historical report details; after #1523, the Web display title is adjusted to "Run Diagnostics / Run Status", while the historical stage title remains unchanged.
+- The task panel displays default-collapsed trace information for active tasks, making it easy to link with backend logs, SSE, and historical report diagnostics.
+- Historical reports fetch diagnostic summaries via a read-only interface:
 
 ```http
 GET /api/v1/history/{record_id}/diagnostics
 ```
 
-- 同步分析响应若已经带有 `diagnostic_summary`，前端可直接展示，不额外请求历史接口。
-- 诊断面板支持复制后端生成的脱敏 `copy_text`，用于 issue 或部署排障。
-- 分析链路在保存历史后会补齐任务/Provider/LLM/通知诊断到 `context_snapshot.diagnostics`，历史诊断接口统一聚合为用户可读摘要。
-- 首页运行流面板复用同一 RunFlowSnapshot 契约展示 active task、completed report 与大盘复盘；active task 通过任务 SSE 的可选增量事件实时追加事件流，完成或断线后再 refetch 快照保证最终一致。
+- If the synchronous analysis response already contains `diagnostic_summary`, the frontend can display it directly without making an extra request to the history interface.
+- The diagnostics panel supports copying backend-generated, desensitized `copy_text` for issue or deployment troubleshooting.
+- The analysis pipeline completes tasks/Provider/LLM/notification diagnostics to `context_snapshot.diagnostics` after saving the history, and the historical diagnostic interfaces aggregate them into user-readable summaries.
+- The homepage run flow panel reuses the same RunFlowSnapshot contract to display active tasks, completed reports, and market reviews; active tasks append real-time event streams via optional incremental events from the task SSE, and refetch the snapshot after completion or disconnection to ensure final consistency.
 
-## 运行流实时增量
+## Run Flow Real-time Increments
 
-运行流增量不新增独立 SSE endpoint，继续复用：
+Run flow increments do not add an independent SSE endpoint, but continue to reuse:
 
 ```http
 GET /api/v1/analysis/tasks/stream
 ```
 
-兼容契约：
+Compatible contract:
 
-- 事件类型仍为 `task_progress`。
-- 原有 task payload 字段保持不变。
-- 当本次进度更新来自运行诊断时，可选追加 `flow_event` 字段；旧客户端忽略该字段即可。
-- `flow_event` 使用与 `RunFlowSnapshot.events[]` 相同的脱敏事件结构：`id`、`timestamp`、`severity`、`type`、`node_id`、`title`、`message`、`metadata`。
-- active task 可追加 `provider_run_started` / `llm_run_started` 实时事件；这些事件只用于运行中的 running 卡片展示，完成后由同 `node_id` 的 `provider_run` / `llm_run` 结果事件覆盖状态，历史诊断仍以最终结果为准。
-- 后端 TaskQueue 只为每个 active task 保留最近 N 条运行流事件，避免内存无限增长；完整历史仍以 `context_snapshot.diagnostics` 和历史 RunFlowSnapshot 为准。
+- The event type remains `task_progress`.
+- The original task payload fields remain unchanged.
+- When this progress update comes from run diagnostics, the `flow_event` field is optionally appended; older clients can simply ignore this field.
+- `flow_event` uses the same desensitized event structure as `RunFlowSnapshot.events[]`: `id`, `timestamp`, `severity`, `type`, `node_id`, `title`, `message`, `metadata`.
+- Active tasks can append `provider_run_started` / `llm_run_started` real-time events; these events are only used for displaying running cards. Upon completion, they are overwritten by `provider_run` / `llm_run` result events with the same `node_id`. Historical diagnostics still rely on the final results.
+- The backend TaskQueue only retains the most recent N run flow events for each active task to prevent infinite memory growth; the complete history still relies on `context_snapshot.diagnostics` and historical RunFlowSnapshot.
 
-示例：
+Example:
 
 ```json
 {
@@ -43,135 +43,135 @@ GET /api/v1/analysis/tasks/stream
   "stock_code": "600519",
   "status": "processing",
   "progress": 64,
-  "message": "LLM 正在生成分析结果",
+  "message": "LLM is generating analysis results",
   "flow_event": {
     "id": "flow_0002",
     "timestamp": "2026-06-08T22:30:24",
     "severity": "success",
     "type": "llm_run",
     "node_id": "llm_analysis_1",
-    "title": "LLM 成功",
-    "message": "LLM deepseek-chat 成功"
+    "title": "LLM Success",
+    "message": "LLM deepseek-chat succeeded"
   }
 }
 ```
 
-运行诊断记录函数会在 provider、LLM、历史保存、通知记录成功写入内存诊断后 fail-open 触发 event sink。sink 失败只记录 warning，不改变分析、保存或通知的成功/失败判定。
+The run diagnostics recording function will fail-open trigger the event sink after provider, LLM, history saving, and notification records are successfully written to memory diagnostics. Sink failures only log a warning and do not alter the success/failure determination of analysis, saving, or notifications.
 
-新闻情报搜索也纳入同一 provider 诊断语义：`SearchService.search_stock_news()` 会以 `data_type=news_search` 记录 Tavily、SearXNG、Bocha、Brave 等搜索 provider 的尝试、过滤后结果数、缓存命中和失败原因。多个搜索 provider 连续尝试时，Web 运行流主图默认聚合为一个“新闻舆情”节点，卡片展示 provider 链路与状态，节点详情展示成功/失败次数、fallback / retry 次数；需要排障时可展开该聚合节点查看单次 provider 尝试。
+News intelligence search is also included in the same provider diagnostic semantics: `SearchService.search_stock_news()` will record attempts, filtered result counts, cache hits, and failure reasons of search providers such as Tavily, SearXNG, Bocha, Brave, etc., with `data_type=news_search`. When multiple search providers are tried consecutively, the Web run flow main graph defaults to aggregating them into a single "News Sentiment" node. The card displays the provider chain and status, and the node details show the success/failure counts, fallback/retry counts; when troubleshooting is needed, this aggregated node can be expanded to view individual provider attempts.
 
-运行流拓扑的数据来源泳道优先按节点开始时间排序；provider / LLM 节点若只有完成时间和耗时，会以 `ended_at - duration_ms` 推导 `started_at`，并在卡片上展示开始时间。无可用时间的节点保留原展示顺序作为兜底。主图表达“入口 -> 数据来源 -> ContextPack -> LLM -> 保存/通知”的流程结构；完整排障细节保留在事件流、节点详情和聚合节点展开态中。
+The data source swimlanes for the run flow topology are sorted prioritarily by node start time; if provider / LLM nodes only have end times and durations, the `started_at` is derived using `ended_at - duration_ms` and the start time is shown on the card. Nodes without available times retain their original display order as a fallback. The main graph expresses the flow structure of "Entry -> Data Source -> ContextPack -> LLM -> Save/Notification"; complete troubleshooting details are preserved in the event stream, node details, and expanded states of aggregated nodes.
 
-Web 运行流主图使用前端内部展示模型，不改变后端 `RunFlowSnapshot` 契约：
+The Web run flow main graph uses a frontend-internal display model and does not change the backend `RunFlowSnapshot` contract:
 
-- provider attempts 按 `metadata.data_type` 聚合为数据来源节点，例如实时行情、日线数据、新闻舆情。
-- `context_block_*` 节点默认折叠进 `ContextPack` 详情，避免与 provider attempts 在数据来源泳道混排。
-- 点击聚合节点可在详情区查看 attempts 表格；点击“展开尝试”后，当前聚合组的子 provider 节点会回到拓扑中。
-- 事件流仍展示完整事件；事件关联节点会映射到当前可见节点，折叠时指向聚合节点，展开时指向具体 attempt。
-- 拓扑连线使用多连接点策略：横向主流程走左右端口，同泳道上下关系走底部到顶部，fallback / retry 继续使用文字标签与虚线样式表达。
+- Provider attempts are aggregated into data source nodes based on `metadata.data_type`, e.g., real-time quotes, daily data, news sentiment.
+- `context_block_*` nodes are collapsed by default into the `ContextPack` details to avoid mixing with provider attempts in the data source swimlane.
+- Clicking an aggregated node shows the attempts table in the details section; clicking "Expand Attempts" returns the child provider nodes of the current aggregated group to the topology.
+- The event stream still shows complete events; event-associated nodes are mapped to currently visible nodes, pointing to the aggregated node when collapsed, and pointing to the specific attempt when expanded.
+- Topology lines use a multi-connection point strategy: the horizontal main process goes through left/right ports, the vertical relationships in the same swimlane go from bottom to top, and fallback/retry continue to be expressed using text labels and dashed lines.
 
-## 运行流 API
-
-```http
-GET /api/v1/analysis/tasks/{task_id}/flow
-GET /api/v1/history/{record_id}/flow
-```
-
-- 两个接口返回同一 `RunFlowSnapshot` 契约。
-- active task 缺少 diagnostics 时返回 skeleton flow，不伪造 provider / LLM 事件。
-- active task 若已有 recent `flow_event`，snapshot 会返回这些真实事件，并可根据事件中的节点元数据补出临时节点。
-- completed history 优先从 `context_snapshot.diagnostics` 与 `analysis_context_pack_overview` 构建完整拓扑。
-- 大盘复盘历史记录使用 `code=MARKET`、`report_type=market_review`，同样走 `/history/{record_id}/flow` 与 Web 运行流面板，不提供单独 UI 分叉。
-- `cancel_requested` 与 `cancelled` 是合法运行流状态；用户取消不应映射为 `failed`。
-
-## 运行流视图
-
-运行流视图是在运行诊断摘要之上的可视化排障入口，用于串联一次分析从触发、数据获取、ContextPack 组装、LLM 生成到保存/通知的大致链路。它不替代诊断摘要的 `copy_text`，而是把同一批脱敏诊断证据组织为节点、连线、事件和摘要指标，方便从 Web 首页快速定位异常或降级环节。
-
-后端提供两个只读快照接口：
+## Run Flow API
 
 ```http
 GET /api/v1/analysis/tasks/{task_id}/flow
 GET /api/v1/history/{record_id}/flow
 ```
 
-- `tasks/{task_id}/flow` 面向活跃任务。任务仍在内存队列中时优先返回当前任务快照；任务已完成时可按同一 `task_id/query_id` 尝试读取历史诊断。缺少诊断时返回 skeleton flow，不伪造 provider、LLM 或通知事件。
-- `history/{record_id}/flow` 面向历史报告，支持历史记录主键 ID 或可解析的 `query_id`。普通个股分析与 `MARKET/market_review` 大盘复盘复用同一 `RunFlowSnapshot` 契约。
-- 同一页面触发个股分析时，个股流程可按需生成或复用当日大盘上下文；这不是独立的个股分析步骤，而是 Prompt 背景生成。后台会用独立 `market_context_*` query_id 与 `scope=daily_market_context` 保存该大盘上下文，避免与个股报告共用 query_id。
-- 为兼容早期已写入的混合诊断，运行流会在读取历史时按报告类型做低风险过滤：`MARKET/market_review` 记录隐藏个股行情、日线、技术、基本面与筹码 provider 节点；个股记录隐藏首次个股行情前的大盘新闻搜索，以及首次个股 LLM 前的大盘保存/通知节点。
-- 通知跳过或未配置时允许 `attempts=0`，运行流展示为 skipped，不再因 Pydantic 校验失败导致 `/flow` 返回 500。
-- 快照顶层包含 `summary`、`lanes`、`nodes`、`edges`、`events` 和 `generated_at`。节点状态使用 `pending/running/success/failed/degraded/fallback/timeout/cancel_requested/cancelled/skipped/unknown`，其中用户取消类状态不会被映射成 `failed`。
-- 旧历史、缺失 `context_snapshot.diagnostics` 或证据不足时，后端返回 `unknown` 或 skeleton 节点；Web 端按空/未知状态展示，不影响报告详情读取。
+- Both interfaces return the same `RunFlowSnapshot` contract.
+- If active tasks lack diagnostics, a skeleton flow is returned instead of forging provider / LLM events.
+- If active tasks already have recent `flow_event`s, the snapshot returns these actual events and can fill in temporary nodes based on node metadata in the events.
+- Completed history constructs the complete topology preferentially from `context_snapshot.diagnostics` and `analysis_context_pack_overview`.
+- Market review historical records use `code=MARKET`, `report_type=market_review`, and also go through `/history/{record_id}/flow` and the Web run flow panel, providing no separate UI fork.
+- `cancel_requested` and `cancelled` are valid run flow states; user cancellations should not be mapped to `failed`.
 
-Web 入口：
+## Run Flow View
 
-- 首页活跃任务卡片提供运行流入口，打开抽屉后按 `task_id` 拉取任务快照。
-- 历史报告摘要和运行诊断区域提供运行流入口，打开抽屉后按历史记录 ID 拉取历史快照。
-- 面板展示摘要、基础拓扑、事件流和节点详情；复杂拓扑聚合、实时增量事件和布局 polish 会在后续阶段继续收敛。
+The run flow view is a visual troubleshooting entry point on top of the run diagnostics summary, used to link the general chain of an analysis from trigger, data retrieval, ContextPack assembly, LLM generation, to saving/notification. It does not replace the `copy_text` of the diagnostic summary, but organizes the same desensitized diagnostic evidence into nodes, connections, events, and summary metrics, facilitating fast localization of anomalies or degraded steps from the Web homepage.
 
-脱敏与兼容边界：
+The backend provides two read-only snapshot interfaces:
 
-- 运行流只读取既有任务信息、历史结果和 `context_snapshot.diagnostics` 中的低敏诊断字段，不新增配置项、不改数据库结构、不迁移旧历史。
-- `model`、`provider`、`fallback_model` 仅用于展示实际诊断到的调用信息；不参与模型选择、请求路由、Base URL 解析或配置保存。
-- `metadata`、错误信息和本地路径会经过后端裁剪与脱敏，避免暴露 API key、token、cookie、webhook、prompt/raw response、代理头和本地绝对路径。
-- 回滚时可移除 Web 入口和查询路径；后端新增只读快照接口不改变原有分析、历史、通知或诊断摘要接口的成功/失败语义。
+```http
+GET /api/v1/analysis/tasks/{task_id}/flow
+GET /api/v1/history/{record_id}/flow
+```
 
-## 状态文案
+- `tasks/{task_id}/flow` is for active tasks. While the task is still in the memory queue, it preferentially returns the current task snapshot; when the task is completed, it can attempt to read historical diagnostics using the same `task_id/query_id`. If diagnostics are missing, a skeleton flow is returned, without forging provider, LLM, or notification events.
+- `history/{record_id}/flow` is for historical reports, supporting historical record primary key IDs or parseable `query_ids`. Stock analysis and `MARKET/market_review` market reviews reuse the same `RunFlowSnapshot` contract.
+- When stock analysis is triggered on the same page, the stock flow can generate or reuse the market context of the day as needed; this is not an independent stock analysis step, but a Prompt background generation. The backend saves this market context with an independent `market_context_*` query_id and `scope=daily_market_context` to avoid sharing the query_id with stock reports.
+- To maintain compatibility with early-written hybrid diagnostics, the run flow performs low-risk filtering based on report type when reading history: `MARKET/market_review` records hide stock行情, daily, technical, fundamental, and chip provider nodes; stock records hide market news searches prior to the first stock行情, as well as market save/notification nodes prior to the first stock LLM.
+- When notifications are skipped or not configured, `attempts=0` is allowed; the run flow shows them as skipped, preventing `/flow` from returning 500 due to Pydantic validation failures.
+- The snapshot top level contains `summary`, `lanes`, `nodes`, `edges`, `events`, and `generated_at`. Node statuses use `pending/running/success/failed/degraded/fallback/timeout/cancel_requested/cancelled/skipped/unknown`, where user-cancelled statuses are not mapped to `failed`.
+- For old history, missing `context_snapshot.diagnostics`, or insufficient evidence, the backend returns `unknown` or skeleton nodes; the Web displays them as empty/unknown states without affecting the reading of report details.
 
-总体状态：
+Web Entry:
 
-- `normal`：正常
-- `degraded`：部分降级
-- `failed`：失败
-- `unknown`：未知
+- The active task card on the homepage provides a run flow entry, which opens a drawer and fetches task snapshots by `task_id`.
+- The historical report summary and run diagnostics area provide run flow entries, which open drawers and fetch historical snapshots by historical record ID.
+- The panel displays summaries, basic topologies, event streams, and node details; complex topology aggregation, real-time incremental events, and layout polishing will continue to converge in subsequent phases.
 
-组件状态：
+Desensitization and Compatibility Boundaries:
 
-- `ok`：正常
-- `degraded`：最近失败后已降级
-- `failed`：失败
-- `unknown`：未知
-- `not_configured`：未配置
-- `skipped`：已跳过
+- The run flow only reads low-sensitivity diagnostic fields in existing task information, historical results, and `context_snapshot.diagnostics`, without adding configuration items, changing database structures, or migrating old history.
+- `model`, `provider`, and `fallback_model` are only used to display actual diagnostic call information; they do not participate in model selection, request routing, Base URL parsing, or configuration saving.
+- `metadata`, error messages, and local paths will be cropped and desensitized by the backend to avoid exposing API keys, tokens, cookies, webhooks, prompt/raw responses, proxy headers, and local absolute paths.
+- During rollback, Web entries and query paths can be removed; the addition of read-only snapshot interfaces in the backend does not alter the success/failure semantics of the original analysis, history, notification, or diagnostic summary interfaces.
 
-## 交互边界
+## Status Text
 
-- 诊断区域默认折叠，避免挤占报告主要内容。
-- 首屏只展示总体状态、首要原因和必要 trace 信息。
-- 组件状态与高级 JSON 字段放在展开区域内；高级字段再二级折叠，避免信息过载。
-- 旧报告、接口失败或证据不足时显示 `unknown`，不影响报告阅读。
+Overall Status:
 
-## 兼容性边界
+- `normal`: Normal
+- `degraded`: Partially Degraded
+- `failed`: Failed
+- `unknown`: Unknown
 
-- 本轮不新增 `.env` 配置项，不修改数据库结构，不引入数据迁移。
-- Web 只消费 Phase 1/2 已追加的可选字段和只读诊断接口；后端补齐 `src/core/pipeline.py`、`src/services/run_diagnostics.py`、`src/storage.py` 与 `src/services/history_service.py` 的诊断持久化与刷新逻辑，并通过 `api/v1/endpoints/history.py` 提供可读端点。
-- 后端变更范围包含任务编排、历史保存后补写、历史诊断查询与通知结果诊断记录；这些链路只追加 `context_snapshot.diagnostics` 诊断快照和摘要，不改变分析主流程、通知发送成败语义或历史报告主体字段。
-- 复制文本由后端生成并脱敏；前端只负责展示和复制。
-- Desktop 复用 Web 构建产物，未单独改动 Electron 主进程或打包脚本。
-- 运行时配置/模型/provider/base_url 兼容语义不调整：除诊断持久化链路外，不改 provider 优先级、LiteLLM 路由、运行时清理与配置回退逻辑。
-- 旧历史与旧配置兼容规则不变：历史诊断查询新增可选字段不影响既有历史查询响应解析；回退方式为移除本轮展示与相关前端查询路径，或按现有指南恢复模型和配置。
-- 回滚策略：优先回退前端展示与查询入口；若需完全隔离新增链路，可回滚本轮 PR（回退后保留历史记录原有响应，新增诊断端点不再在 Web 中展示）。
+Component Status:
 
-### 结构化检测澄清
+- `ok`: Normal
+- `degraded`: Degraded after recent failures
+- `failed`: Failed
+- `unknown`: Unknown
+- `not_configured`: Not Configured
+- `skipped`: Skipped
 
-本轮 review 的结构化检测命中了外部模型/API 兼容和运行时配置迁移风险；复核后结论如下：
+## Interaction Boundaries
 
-- 模型名/provider/Base URL：本轮不新增、不替换、不重排任何模型名、provider、Base URL、channel 或 fallback 默认值，也不改变 `LITELLM_MODEL`、`AGENT_LITELLM_MODEL`、`VISION_MODEL`、`LITELLM_FALLBACK_MODELS`、`OPENAI_*`、`GEMINI_*`、`ANTHROPIC_*`、`DEEPSEEK_*` 的解析优先级。
-- SDK/依赖默认值：本轮不修改 `requirements.txt`、`package.json` 依赖约束或 LiteLLM/OpenAI-compatible 调用默认参数；外部来源仍以 `docs/llm-providers.md` 和 `docs/LLM_CONFIG_GUIDE*.md` 中已记录的官方文档与当前锁定依赖说明为准。
-- 保存前清理/配置迁移：本轮不触发 `.env`、Web 设置页 channel、桌面端用户数据目录、Docker 运行时配置文件或历史旧配置的迁移、清理、删除、回写策略变更。
-- 本轮实际运行时改动只把既有分析 trace、provider/LLM/通知结果和脱敏错误摘要写入 `context_snapshot.diagnostics`，并通过历史只读接口和 Web 默认折叠面板展示；诊断记录失败按 fail-open 处理，不改变分析或通知的成功/失败判定。
-- 因此本次属于结构化检测误报/文档澄清；无新增官方来源、旧配置迁移步骤或 provider 回退路径需要执行。若需回退，按本节回滚策略移除诊断展示/查询入口即可，模型与运行时配置恢复路径不变。
+- The diagnostics area is collapsed by default to avoid crowding the main content of the report.
+- The first screen only displays the overall status, primary reason, and necessary trace information.
+- Component statuses and advanced JSON fields are placed inside the expanded area; advanced fields are further collapsed under a secondary level to avoid information overload.
+- `unknown` is displayed for old reports, interface failures, or insufficient evidence, without affecting report reading.
 
-## 兼容性回归与验证（PR 合并前关键证据）
+## Compatibility Boundaries
 
-- 后端回归覆盖：
+- No new `.env` configuration items will be added in this round, no database structure changes will be made, and no data migrations will be introduced.
+- The Web only consumes optional fields and read-only diagnostics interfaces already appended in Phase 1/2; the backend completes the diagnostic persistence and refresh logic in `src/core/pipeline.py`, `src/services/run_diagnostics.py`, `src/storage.py`, and `src/services/history_service.py`, and provides readable endpoints through `api/v1/endpoints/history.py`.
+- The backend changes cover task orchestration, post-saving writes for historical records, historical diagnostic queries, and notification result diagnostic logs; these paths only append `context_snapshot.diagnostics` diagnostic snapshots and summaries without altering the main analysis process, notification success/failure semantics, or main fields of historical reports.
+- The copy text is generated and desensitized by the backend; the frontend is only responsible for displaying and copying.
+- The Desktop reuses the Web build artifacts, without separate changes to the Electron main process or packaging scripts.
+- The runtime compatibility semantics for configuration/model/provider/base_url remain unchanged: except for the diagnostic persistence path, provider priorities, LiteLLM routing, runtime cleanup, and configuration fallback logic are not modified.
+- Compatibility rules for old history and old configurations remain unchanged: the addition of optional fields to historical diagnostic queries does not affect the parsing of existing historical query responses; the rollback method is to remove this round's displays and related frontend query paths, or restore models and configurations according to existing guides.
+- Rollback Strategy: Prioritize rolling back frontend display and query entries; if the new paths need to be completely isolated, this round's PR can be rolled back (after rollback, the original response of historical records is retained, and the new diagnostic endpoints will no longer be displayed in the Web).
+
+### Structured Detection Clarification
+
+The structured detection of this round's review flagged external model/API compatibility and runtime configuration migration risks; after review, the conclusions are as follows:
+
+- Model names/provider/Base URL: This round does not add, replace, or reorder any model names, providers, Base URLs, channels, or fallback default values, nor does it alter the parsing priorities of `LITELLM_MODEL`, `AGENT_LITELLM_MODEL`, `VISION_MODEL`, `LITELLM_FALLBACK_MODELS`, `OPENAI_*`, `GEMINI_*`, `ANTHROPIC_*`, `DEEPSEEK_*`.
+- SDK/dependency defaults: This round does not modify dependency constraints in `requirements.txt`, `package.json`, or default parameters for LiteLLM/OpenAI-compatible calls; external sources still refer to official documents and currently locked dependency instructions recorded in `docs/llm-providers.md` and `docs/LLM_CONFIG_GUIDE*.md`.
+- Pre-saving cleanup/configuration migration: This round does not trigger migration, cleanup, deletion, or write-back policy changes for `.env`, channel in the Web settings page, Desktop user data directory, Docker runtime configuration files, or old historical configurations.
+- Actual runtime changes in this round only write existing analysis traces, provider/LLM/notification results, and desensitized error summaries into `context_snapshot.diagnostics`, displaying them through historical read-only interfaces and Web default-collapsed panels; diagnostic record failures are handled as fail-open, without altering the success/failure determination of analysis or notifications.
+- Therefore, this is a structured detection false positive/document clarification; no new official sources, old configuration migration steps, or provider rollback paths need to be executed. If rollback is required, remove the diagnostic display/query entry according to the rollback strategy in this section, and the recovery path for models and runtime configurations remains unchanged.
+
+## Compatibility Regression and Verification (Critical Evidence before PR Merge)
+
+- Backend Regression Coverage:
   - `tests/test_pipeline_market_phase_context.py`
   - `tests/test_realtime_types.py`
   - `tests/test_scheduler_background.py`
-  - `tests/test_analysis_api_contract.py`（子集：诊断上下文入出参/状态查询契约）
-  - `tests/test_analysis_history.py`（子集：历史 API 与持久化链路）
-- 覆盖关系：API 合约由 `tests/test_analysis_api_contract.py` 与 `tests/test_analysis_history.py` 覆盖；任务编排、历史保存和 `context_snapshot.diagnostics` 由 `tests/test_pipeline_market_phase_context.py` 覆盖；通知路径通过 `./scripts/ci_gate.sh` 中的既有通知回归与导入检查兜底。
-- 回归命令（PR 合并前至少确认全部通过）：
+  - `tests/test_analysis_api_contract.py` (Subset: diagnostic context input/output parameters & status query contract)
+  - `tests/test_analysis_history.py` (Subset: history API and persistence path)
+- Coverage Relationship: API contracts are covered by `tests/test_analysis_api_contract.py` and `tests/test_analysis_history.py`; task orchestration, history saving, and `context_snapshot.diagnostics` are covered by `tests/test_pipeline_market_phase_context.py`; notification paths are covered by existing notification regressions and import checks in `./scripts/ci_gate.sh`.
+- Regression Command (ensure all pass before PR merge):
 
 ```bash
 ./scripts/ci_gate.sh
@@ -179,7 +179,7 @@ python -m pytest tests/test_realtime_types.py tests/test_scheduler_background.py
 cd apps/dsa-web && npm run lint && npm run build
 ```
 
-## 验证建议
+## Verification Recommendations
 
 ```bash
 cd apps/dsa-web
@@ -187,19 +187,19 @@ npm run lint
 npm run build
 ```
 
-可补充执行（非阻断）：
+Optional executions (non-blocking):
 
 ```bash
 cd apps/dsa-web
 npm test -- --run src/components/report/__tests__/ReportDiagnostics.test.tsx src/components/tasks/__tests__/TaskPanel.test.tsx src/hooks/__tests__/useTaskStream.test.tsx
 ```
 
-可补充确定性脚本校验：
+Optional deterministic script validation:
 
 ```bash
 python -m py_compile api/v1/endpoints/analysis.py api/v1/endpoints/history.py api/v1/schemas/analysis.py api/v1/schemas/history.py src/core/pipeline.py src/services/run_diagnostics.py src/storage.py
 ```
 
-## 回滚
+## Rollback
 
-最小回滚方式：revert Phase 3 PR。由于本轮为可选字段与可读接口增强，回滚后后端历史快照与已落库数据保留，Web 不再展示诊断面板与 trace 诊断入口。
+Minimal Rollback Method: Revert Phase 3 PR. Since this round consists of optional field and readable interface enhancements, backend historical snapshots and already-stored data are preserved after rollback, and the Web will no longer display the diagnostics panel or trace diagnostics entries.

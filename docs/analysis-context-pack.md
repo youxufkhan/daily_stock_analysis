@@ -1,317 +1,322 @@
-# AnalysisContextPack：P0 盘点、P1/P2 契约、P3 Runtime Consumption、P4 可见性、P5 数据质量、#1386 P6 联动与 #1389 P6 迁移回滚
+# AnalysisContextPack: P0 Assessment, P1/P2 Contracts, P3 Runtime Consumption, P4 Visibility, P5 Data Quality, #1386 P6 Integration & #1389 P6 Migration and Rollback
 
-本页是 Issue #1389 的专题文档，用于记录当前 DSA 分析上下文的真实来源、消费路径、字段状态边界，以及 `AnalysisContextPack` 内部契约、builder、运行态消费、低敏可见性、数据质量评分、告警/持仓/历史/回测联动、迁移和回滚边界。P0 负责现状盘点和契约边界；P1 只新增内部 schema/envelope、block catalog、类型约定和脱敏序列化；P2 只从 pipeline 已有 artifacts 组装 pack；P3 只把低敏摘要接入普通分析和 Agent 初始 Prompt；P4 只把低敏 overview 接入历史详情、同步分析响应、completed task status 和 Web 报告页；P5 在同一 `PACK_VERSION = "1.0"` 内补齐数据质量评分、`fetch_failed` 状态、Prompt 数据限制和 overview 低敏展示；#1386 P6 复用同一公开 overview 做告警、持仓、历史、回测和通知联动，并在手动持仓分析时加入可选辅助 `portfolio` block；#1389 P6 只补齐文档、配置可见性、迁移和回滚说明，不新增 pack runtime、pack feature flag、DB migration 或 schema 版本。
+This page is the dedicated documentation for Issue #1389, used to record the actual sources, consumption paths, and field status boundaries of the current DSA analysis context, as well as the internal contract, builder, runtime consumption, low-sensitivity visibility, data quality scoring, and integration with alerts/portfolio/history/backtesting, migration, and rollback boundaries of `AnalysisContextPack`. P0 is responsible for the status assessment and contract boundaries; P1 only adds the internal schema/envelope, block catalog, type conventions, and desensitized serialization; P2 only assembles the pack from existing pipeline artifacts; P3 only integrates the low-sensitivity summary into normal analysis and the Agent's initial prompt; P4 only integrates the low-sensitivity overview into history details, synchronous analysis responses, completed task status, and the Web report page; P5 supplements the data quality scores, `fetch_failed` state, Prompt data limits, and low-sensitivity overview display within the same `PACK_VERSION = "1.0"`; #1386 P6 reuses the same public overview for alerts, portfolios, history, backtesting, and notification integrations, and adds an optional auxiliary `portfolio` block during manual portfolio analysis; #1389 P6 only supplements the documentation, config visibility, migration, and rollback instructions without adding new pack runtimes, pack feature flags, DB migrations, or schema versions.
 
-## 术语与边界
+## Terminology and Boundaries
 
-当前仓库里有多种名为 context / snapshot 的数据面，P0 必须先消歧，避免把现有运行时结构误写成未来 pack。
+There are currently multiple data planes named context / snapshot in the repository. P0 must first disambiguate them to avoid mistakenly writing existing runtime structures as the future pack.
 
-| 术语 | 当前含义 | 当前主要消费方 | P0 边界 |
+| Terminology | Current Meaning | Current Major Consumers | P0 Boundary |
 | --- | --- | --- | --- |
-| `storage.get_analysis_context()` | `src/storage.py` 中从数据库最近两天 OHLCV 生成的技术面简上下文，包含 `today`、`yesterday`、`volume_change_ratio`、`price_change_ratio`、`ma_status` 等。当前实现接收 `target_date`，但实际仍取最新两天数据。 | 普通分析主链路、Agent 工具 `get_analysis_context` | 记录为历史技术面输入来源，不把它直接等同于未来 pack。 |
-| `enhanced_context` | 普通分析中由 `src/core/pipeline.py` 基于 DB 简上下文、实时行情、筹码、趋势、基本面和语言信息增强后的 prompt 上下文。 | `src/analyzer.py` prompt 渲染、`_build_context_snapshot()` | 记录当前 prompt 输入面；P0 不改变字段名或结构。 |
-| `analysis_history.context_snapshot` | 分析完成后写入历史表的持久化快照。普通分析通常包含 `enhanced_context`、`news_content`、`realtime_quote_raw`、`chip_distribution_raw`；Agent 路径保存 `initial_context`。 | 历史详情、同步 analysis/status 响应、回测、部分基本面 fallback 展示 | 记录为持久化消费面；必须保留 `context_snapshot.enhanced_context.date` 兼容。 |
-| Agent executor message context | `AgentExecutor._build_user_message()` 注入首轮用户消息的上下文，适用于 `AGENT_ARCH=single` 路径，目前包含股票代码、报告类型、输出语言、`realtime_quote`、`chip_distribution`、`news_context`。 | 单 Agent 首轮 LLM 消息 | 记录当前首轮可见字段；P0 不补 runtime 注入。 |
-| Agent orchestrator `AgentContext` | `AgentOrchestrator._build_context()` 写入多 Agent 共享上下文，适用于 `AGENT_ARCH=multi` 路径，可预注入 `realtime_quote`、`daily_history`、`chip_distribution`、`trend_result`、`news_context`。 | Technical / Intel / Risk / Decision 多 Agent 链路 | 记录为 orchestrator 内部共享数据面；不预注入 `fundamental_context`，`trend_result` 是否存在取决于 caller 是否传入。 |
+| `storage.get_analysis_context()` | Simple technical indicators context generated in `src/storage.py` from database OHLCV data of the last two days, containing `today`, `yesterday`, `volume_change_ratio`, `price_change_ratio`, `ma_status`, etc. The current implementation accepts `target_date`, but in practice it still fetches the latest two days of data. | Normal analysis main pipeline, Agent tool `get_analysis_context` | Recorded as the historical technical indicator input source, do not equate it directly to the future pack. |
+| `enhanced_context` | Prompt context in normal analysis, enhanced by `src/core/pipeline.py` based on the database simple context, real-time quotes, chip distribution, trends, fundamentals, and language information. | `src/analyzer.py` prompt rendering, `_build_context_snapshot()` | Recorded as the current prompt input plane; P0 does not change field names or structure. |
+| `analysis_history.context_snapshot` | Persistent snapshot written to the history table after analysis is completed. Normal analysis usually contains `enhanced_context`, `news_content`, `realtime_quote_raw`, `chip_distribution_raw`; Agent pipeline saves `initial_context`. | History details, synchronous analysis/status responses, backtesting, some fundamental fallback displays | Recorded as the persistent consumption plane; must preserve compatibility with `context_snapshot.enhanced_context.date`. |
+| Agent executor message context | Context injected into the first round of user messages by `AgentExecutor._build_user_message()`, applicable to the `AGENT_ARCH=single` pipeline, currently containing stock symbols, report types, output languages, `realtime_quote`, `chip_distribution`, `news_context`. | Single-Agent first-round LLM messages | Recorded as the current first-round visible fields; P0 does not supplement runtime injection. |
+| Agent orchestrator `AgentContext` | Shared multi-Agent context written by `AgentOrchestrator._build_context()`, applicable to the `AGENT_ARCH=multi` pipeline, pre-injected with `realtime_quote`, `daily_history`, `chip_distribution`, `trend_result`, `news_context`. | Technical / Intel / Risk / Decision multi-Agent pipelines | Recorded as the orchestrator's internal shared data plane; does not pre-inject `fundamental_context`, whether `trend_result` exists depends on whether the caller passes it in. |
 
-## P0 范围与非目标
+## P0 Scope and Non-Goals
 
-P0 的目标是让后续 P1/P2/P3 可以基于真实仓库边界设计 `AnalysisContextPack`，而不是提前改造运行时。
+The goal of P0 is to allow subsequent P1/P2/P3 to design `AnalysisContextPack` based on real repository boundaries, rather than modifying the runtime in advance.
 
-- P0 覆盖普通分析、Agent、告警、持仓、回测、历史、通知七条路径的上下文盘点。
-- P0 固定字段质量状态词；P1 已新增 `AnalysisContextPack` 内部 schema，但仍不新增 builder、不接入 runtime、不公开完整 pack。
-- P0 不新增 builder，不新增配置项，不新增数据库字段，不改变 API、报告、历史或通知 payload。
-- P0 不接入 runtime，不改 `src/` 分析、Agent、告警、持仓、回测或通知逻辑。
-- P0 不 pack 化 `market_review`、`market_light` 或大盘红绿灯专题快照；这些只作为历史快照中的其他 `report_kind` / 专题消费边界记录。
-- P0 当时不把 `fetch_failed` 加入字段质量状态词；P5 已在同一 1.0 umbrella 内追加该状态，用于明确区分“不支持”和“本次抓取失败”。
-- P0 不在 README 扩写实现细节；本页作为专题文档，由 `docs/INDEX.md` / `docs/INDEX_EN.md` 入口发现。
+- P0 covers context assessments across seven pipelines: normal analysis, Agent, alerts, portfolios, backtesting, history, and notifications.
+- P0 finalizes the field quality status terms; P1 has added the internal schema for `AnalysisContextPack`, but still does not add the builder, integrate with runtime, or expose the complete pack.
+- P0 does not add a builder, config options, database fields, or change API, report, history, or notification payloads.
+- P0 does not integrate with runtime or modify the analysis, Agent, alerts, portfolios, backtesting, or notification logic in `src/`.
+- P0 does not pack-ize snapshot data for `market_review`, `market_light`, or market red/green traffic lights; these are only recorded as other `report_kind` / special topic consumption boundaries in historical snapshots.
+- P0 did not add `fetch_failed` to the field quality status terms at that time; P5 has appended this state in the same 1.0 umbrella to distinguish clearly between "not supported" and "fetch failed this time".
+- P0 does not elaborate on implementation details in the README; this page serves as a dedicated topic document, discoverable from the `docs/INDEX.md` / `docs/INDEX_EN.md` entry point.
 
-## P1 内部契约
+## P1 Internal Contract
 
-P1 落地 `src/schemas/analysis_context_pack.py`，只定义内部 schema/envelope，方便 P2 builder 和 P3 runtime 消费时复用同一结构。P1 不填充运行时数据、不新增 fetcher、不改变 Prompt、不写入 history/task/report metadata，也不把完整 pack 暴露到 API、Web、Bot、Desktop 或通知。
+P1 implements `src/schemas/analysis_context_pack.py` to define the internal schema/envelope only, making it easy for the P2 builder and P3 runtime consumption to reuse the same structure. P1 does not fill in runtime data, add new fetchers, change prompts, write to history/task/report metadata, or expose the complete pack to the API, Web, Bot, Desktop, or notifications.
 
-P1 schema 包含：
+The P1 schema includes:
 
-- `PACK_VERSION = "1.0"`，并通过 `AnalysisContextPack.pack_version` 标记契约版本。
-- `ContextFieldStatus`：P1 首版只允许 `available`、`missing`、`not_supported`、`fallback`、`stale`、`estimated`、`partial`；P5 已追加 `fetch_failed`，表示字段或数据块本次抓取明确失败，不代表整次分析失败。
-- `AnalysisSubject`：顶层身份槽，只包含 `code`、`stock_name`、`market`；`exchange`、`currency`、`industry` 留给后续扩展，P2 builder 不扩 P1 schema，也不重复新增 `identity` block。
-- `AnalysisContextItem`：字段级输入项，包含 `status`、`value`、`source`、`timestamp`、`fallback_from`、`missing_reason`、`warnings`、`metadata`。
-- `AnalysisContextBlock`：数据块级分组，包含 `status`、`items`、`source`、`timestamp`、`warnings`、`metadata`，其中 `items` 是 `Dict[str, AnalysisContextItem]`。
-- `DataQuality`：P1 只保留 `warnings` 与 `metadata` 容器；P5 已追加 `overall_score`、`level`、`block_scores`、`limitations`，仍保持低敏，不承载 raw payload。
-- `AnalysisContextPack`：顶层 envelope，包含 `pack_version`、`subject`、`phase`、`blocks`、`data_quality`、`metadata`、`created_at`。
+- `PACK_VERSION = "1.0"`, marking the contract version via `AnalysisContextPack.pack_version`.
+- `ContextFieldStatus`: The first version of P1 only allowed `available`, `missing`, `not_supported`, `fallback`, `stale`, `estimated`, `partial`; P5 has appended `fetch_failed`, indicating that the field or block explicitly failed to fetch this time, which does not represent the failure of the entire analysis.
+- `AnalysisSubject`: Top-level identity slot, containing only `code`, `stock_name`, `market`; `exchange`, `currency`, `industry` are reserved for subsequent expansion, and the P2 builder does not expand the P1 schema or repeatedly add `identity` blocks.
+- `AnalysisContextItem`: Field-level input item, containing `status`, `value`, `source`, `timestamp`, `fallback_from`, `missing_reason`, `warnings`, `metadata`.
+- `AnalysisContextBlock`: Block-level group, containing `status`, `items`, `source`, `timestamp`, `warnings`, `metadata`, where `items` is a `Dict[str, AnalysisContextItem]`.
+- `DataQuality`: P1 only keeps the `warnings` and `metadata` containers; P5 has appended `overall_score`, `level`, `block_scores`, and `limitations`, remaining low-sensitivity and not carrying raw payloads.
+- `AnalysisContextPack`: Top-level envelope, containing `pack_version`, `subject`, `phase`, `blocks`, `data_quality`, `metadata`, `created_at`.
 
-时间字段约定：
+Time field conventions:
 
-- `AnalysisContextPack.created_at` 使用 `datetime`，由 `model_dump(mode="json")` 输出 ISO 8601 字符串。
-- `AnalysisContextItem.timestamp` 与 `AnalysisContextBlock.timestamp` 使用 `Optional[str]`，约定为 ISO 8601 datetime 字符串；P1 schema 在构造时校验该格式，date-only、自然语言时间或斜杠分隔日期会被拒绝；P2 builder 复用现有 artifact 时间戳时不做强制二次转换。
+- `AnalysisContextPack.created_at` uses `datetime`, outputting an ISO 8601 string through `model_dump(mode="json")`.
+- `AnalysisContextItem.timestamp` and `AnalysisContextBlock.timestamp` use `Optional[str]`, agreed to be ISO 8601 datetime strings; the P1 schema validates this format during construction, rejecting date-only, natural language time, or slash-separated dates; the P2 builder does not enforce secondary conversion when reusing existing artifact timestamps.
 
-状态语义：
+Status semantics:
 
-- `block.status` 表示整块可用性。
-- `item.status` 表示字段级质量。
-- P1 不实现 `item.status` 到 `block.status` 的自动聚合推导。
+- `block.status` represents block-level availability.
+- `item.status` represents field-level quality.
+- P1 does not implement automatic aggregation deduction from `item.status` to `block.status`.
 
-P1 Block Catalog：
+P1 Block Catalog:
 
-| block key | P1 语义 | P1 边界 |
+| block key | P1 Semantics | P1 Boundary |
 | --- | --- | --- |
-| `quote` | 实时行情和报价相关输入 | 只定义可表达位置，不抓取或填充数据。 |
-| `daily_bars` | 完整日线窗口和最近完整日线日期 | P1 不判断 partial bar。 |
-| `technical` | 技术指标、量价结构和形态 | P1 不生成指标。 |
-| `fundamentals` | 估值、成长、盈利、财报和股东回报 | P1 不新增基本面 fetcher。 |
-| `news` | 新闻、公告、舆情和催化事件输入 | P1 不改变新闻搜索。 |
-| `portfolio` | 是否持仓、账户摘要、成本、数量、仓位和 stale 摘要 | P1 不纳入交易流水、现金流水或完整账户隐私数据。 |
-| `chip` / `capital_flow` | 筹码、资金流和主力行为 | 后续扩展键，P1 只允许契约表达。 |
-| `events` / `market_context` | 风险事件、市场宽度、指数、板块和热点环境 | 后续扩展键，不把 `market_review` / `market_light` 作为首版单股 pack。 |
+| `quote` | Real-time quote and pricing related inputs | Only defines where it can express, does not fetch or populate data. |
+| `daily_bars` | Complete daily bar window and latest complete daily bar date | P1 does not determine partial bars. |
+| `technical` | Technical indicators, volume-price structures, and patterns | P1 does not generate indicators. |
+| `fundamentals` | Valuation, growth, profitability, financial reports, and shareholder returns | P1 does not add fundamental fetchers. |
+| `news` | News, announcements, public sentiment, and catalyst event inputs | P1 does not modify news search. |
+| `portfolio` | Holding status, account summary, cost, quantity, position size, and stale summary | P1 does not include transaction logs, cash flows, or complete account privacy data. |
+| `chip` / `capital_flow` | Chip distribution, capital flow, and main force behavior | Subsequent expansion keys, P1 only allows contract expression. |
+| `events` / `market_context` | Risk events, market breadth, index, sector, and hot spot environment | Subsequent expansion keys, does not treat `market_review` / `market_light` as the first-version single-stock pack. |
 
-`phase` 字段只接收 #1386 `MarketPhaseContext.to_dict()` 产物，保持 `Dict[str, Any]`，不重新定义 phase enum 或 phase 子模型。
+The `phase` field only accepts the output of #1386 `MarketPhaseContext.to_dict()`, remaining as `Dict[str, Any]` and not redefining phase enums or phase sub-models.
 
-脱敏边界：
+Desensitization boundaries:
 
-- `AnalysisContextPack.to_safe_dict()` 先执行 `model_dump(mode="json")`，再调用 `redact_sensitive_mapping()`。
-- `redact_sensitive_mapping()` 只做 dict/list 的 key-based 递归脱敏，命中 `api_key`、`access_token`、`refresh_token`、`authorization_header`、`webhook_url`、`password`、`cookie`、`secret`、`token`、`sendkey`、`license_key` 等敏感键或短语时把值替换为 `[REDACTED]`。
-- P1 不扫描普通字符串值，不做 URL 正则脱敏，不把 `data_api` 或裸 `api` / `key` 当作敏感命中，避免把本契约扩展成通用 secrets engine。
+- `AnalysisContextPack.to_safe_dict()` first runs `model_dump(mode="json")`, then calls `redact_sensitive_mapping()`.
+- `redact_sensitive_mapping()` only performs recursive key-based desensitization on dict/list. When it matches sensitive keys or phrases like `api_key`, `access_token`, `refresh_token`, `authorization_header`, `webhook_url`, `password`, `cookie`, `secret`, `token`, `sendkey`, `license_key`, it replaces the value with `[REDACTED]`.
+- P1 does not scan ordinary string values, perform regex desensitization on URLs, or treat `data_api` or bare `api` / `key` as sensitive matches, to avoid expanding this contract into a general secrets engine.
 
-## P2 Builder 契约
+## P2 Builder Contract
 
-P2 新增 `AnalysisContextBuilder`，但首版只做 assembler：从普通分析 pipeline 已经拿到的 artifacts 组装内部 `AnalysisContextPack`。Issue 验收项里的“复用现有数据源”在本 slice 中解释为复用 pipeline 已 fetch 的 `realtime_quote`、`base_context`、`enhanced_context`、`trend_result`、`chip_data`、`fundamental_context`、`news_context` 等 artifacts；builder 本身 zero-fetch，不调用 DB、fetcher、SearchService、Agent 工具或具体 provider。
+P2 adds `AnalysisContextBuilder`, but the first version acts only as an assembler: assembling the internal `AnalysisContextPack` from artifacts already retrieved by the normal analysis pipeline. The "reusing existing data sources" in the issue acceptance criteria is interpreted in this slice as reusing artifacts fetched by the pipeline, such as `realtime_quote`, `base_context`, `enhanced_context`, `trend_result`, `chip_data`, `fundamental_context`, `news_context`, etc. The builder itself is zero-fetch, and does not call the DB, fetchers, SearchService, Agent tools, or specific providers.
 
-P2 输入契约使用 `PipelineAnalysisArtifacts`：`code`、`stock_name`、`market`、`phase`、`base_context`、`enhanced_context`、`realtime_quote`、`trend_result`、`chip_data`、`fundamental_context`、`news_context`、`news_result_count`、`metadata`。单股 `build()` 与批量 `build_batch()` 复用同一结构，避免 P3 runtime 接入时再次改签名。
+The P2 input contract uses `PipelineAnalysisArtifacts`: `code`, `stock_name`, `market`, `phase`, `base_context`, `enhanced_context`, `realtime_quote`, `trend_result`, `chip_data`, `fundamental_context`, `news_context`, `news_result_count`, `metadata`. Single-stock `build()` and batch `build_batch()` reuse the same structure, avoiding signature changes when P3 runtime integration occurs.
 
-P2 block 组装边界：
+P2 block assembly boundaries:
 
-- `subject` 仍只写 `code`、`stock_name`、`market` 三字段，不扩 `AnalysisSubject`。
-- `phase` 只接收传入的 `MarketPhaseContext.to_dict()` 产物，不从 `enhanced_context` 反推。
-- `quote` 从 `realtime_quote` 组装；缺失为 `missing`；`source=fallback` 或显式 `fallback_from` 映射为 `fallback`，但 `source` 保留真实成功源；`fallback_from` 只在 artifact/metadata 显式提供时填写，否则只记录稳定 warning code，不伪造 provider 链。
-- `quote` 会透传 #1386 P3 的 `fetched_at`、`provider_timestamp`、`is_stale`、`stale_seconds`、`fallback_from`。状态优先级固定为 `STALE > FALLBACK > AVAILABLE`：`is_stale=True`、`price_stale`、`quote_stale`、`quote_stale_seconds` 等显式 marker 标为 `stale`；`stale_seconds` 且 `is_stale=False` 只是元数据，不单独推断 stale。builder 只映射上游 artifact，不做质量评分。
-- `daily_bars` 只表达完整日线窗口，优先读 `base_context.today`、`base_context.yesterday`、`base_context.date`、`base_context.data_missing`；date-only 放入 `value` 或 `metadata`，不写入 `timestamp`。
-- `enhanced_context.today` 上的 `is_partial_bar`、`is_estimated`、`estimated_fields` 优先进入 `technical`；缺失时仍兼容 `enhanced_context.today.data_source` 为 `realtime:*` 的旧 heuristic。partial/estimated 只进入 `technical`，`daily_bars` 不承载 partial/estimated，warning 使用 `intraday_realtime_overlay`。
-- `technical` 优先复用 `trend_result.to_dict()`；无 trend artifact 时为 `missing`。
-- `chip` 复用 `chip_data.to_dict()`；无 chip artifact 默认 `missing`，只有输入 metadata/artifact 明确 not_supported 时才标 `not_supported`。
-- `fundamentals` 只读 `fundamental_context` 参数；`ok` 映射为 `available`，`not_supported` 映射为 `not_supported`，`partial` 映射为 `partial`，P5 后 `failed` 映射为 `fetch_failed` + 稳定 reason code `fundamental_pipeline_failed`；不写入 `errors[]` 原文。
-- `news` 非空白字符串为 `available`，空白或缺失为 `missing`；`news_result_count` 写入 pack metadata。
+- `subject` still only writes three fields `code`, `stock_name`, `market`, and does not expand `AnalysisSubject`.
+- `phase` only accepts the passed `MarketPhaseContext.to_dict()` object, without inferring it from `enhanced_context`.
+- `quote` is assembled from `realtime_quote`; missing values are set to `missing`; `source=fallback` or explicit `fallback_from` maps to `fallback`, but `source` retains the true successful source; `fallback_from` is only populated when explicitly provided in artifact/metadata, otherwise only a stable warning code is recorded without fabricating a provider chain.
+- `quote` will pass through #1386 P3's `fetched_at`, `provider_timestamp`, `is_stale`, `stale_seconds`, `fallback_from`. The status priority is fixed to `STALE > FALLBACK > AVAILABLE`: explicit markers like `is_stale=True`, `price_stale`, `quote_stale`, `quote_stale_seconds` are marked as `stale`; `stale_seconds` when `is_stale=False` is only metadata and does not independently infer stale status. The builder only maps upstream artifacts and does not perform quality scoring.
+- `daily_bars` only expresses the complete daily K-line window, prioritizing reading `base_context.today`, `base_context.yesterday`, `base_context.date`, `base_context.data_missing`; date-only is placed in `value` or `metadata`, not written to `timestamp`.
+- `is_partial_bar`, `is_estimated`, `estimated_fields` in `enhanced_context.today` prioritize entering `technical`; when missing, it still remains compatible with the old heuristic where `enhanced_context.today.data_source` is `realtime:*`. partial/estimated only enter `technical`, `daily_bars` does not carry partial/estimated, and the warning uses `intraday_realtime_overlay`.
+- `technical` prioritizes reusing `trend_result.to_dict()`; it is `missing` when no trend artifact is present.
+- `chip` reuses `chip_data.to_dict()`; default `missing` when there is no chip artifact, and only marked as `not_supported` when input metadata/artifact explicitly specifies `not_supported`.
+- `fundamentals` only reads `fundamental_context` parameter; `ok` maps to `available`, `not_supported` maps to `not_supported`, `partial` maps to `partial`, and after P5, `failed` maps to `fetch_failed` + stable reason code `fundamental_pipeline_failed`; the original error message text is not written into `errors[]`.
+- `news` is `available` for non-blank strings, `missing` for blank or missing; `news_result_count` is written to pack metadata.
 
-P2 不组装 `portfolio`、`events`、`market_context`，也不把 `capital_flow` 拆成独立 block；首版只把它保留在 fundamentals 的 coverage/source chain metadata 中。P2 当时也不改变 Prompt、不让普通分析或 Agent runtime 消费 pack、不写入 history/task/report metadata、不暴露完整 pack 到 API/Web/Bot/Desktop/通知；P5 只在现有 builder 上追加低敏评分、`fetch_failed` 细分和 Prompt 限制，不新增 fetcher。
+P2 does not assemble `portfolio`, `events`, `market_context`, or split `capital_flow` into an independent block; the first version only keeps it in the coverage/source chain metadata of fundamentals. P2 also did not change the Prompt, let the normal analysis or Agent runtime consume the pack, write history/task/report metadata, or expose the complete pack to API/Web/Bot/Desktop/notifications; P5 only appends low-sensitivity scoring, `fetch_failed` subdivision, and Prompt limits on the existing builder, without adding new fetchers.
 
 ## P3 Runtime Consumption
 
-P3 在 P2 `AnalysisContextBuilder` 之后接入运行态消费，但消费面限定为低敏 `analysis_context_pack_summary`。`StockAnalysisPipeline` 是 summary 的唯一生产者：在普通分析路径和 Agent 路径内完成 `PipelineAnalysisArtifacts` -> `AnalysisContextBuilder.build()` -> `format_analysis_context_pack_prompt_section()`，下游 analyzer、single-agent、multi-agent 只接收 summary 字符串，不自行构造完整 pack，也不读取 `AnalysisContextPack.to_safe_dict()` 的 block item 原始值。
+P3 integrates runtime consumption after P2 `AnalysisContextBuilder`, but the consumption plane is limited to the low-sensitivity `analysis_context_pack_summary`. `StockAnalysisPipeline` is the sole producer of the summary: performing `PipelineAnalysisArtifacts` -> `AnalysisContextBuilder.build()` -> `format_analysis_context_pack_prompt_section()` in the normal analysis and Agent pipelines. Downstream analyzers, single-agent, and multi-agent only receive the summary string, do not construct the complete pack themselves, and do not read the raw values of block items in `AnalysisContextPack.to_safe_dict()`.
 
-普通分析 Prompt 的顺序固定为：基础信息 -> #1386 `market_phase_context` 渲染区块 -> `analysis_context_pack_summary` -> 技术面、实时行情、新闻等既有区块。`analysis_context_pack_summary` 只包含 subject、`pack_version`、block `status` / `source` / `warnings` / `missing_reason`、`metadata.news_result_count`、`data_quality.warnings` 和 P5 低敏数据限制，不得输出 `news.content`、`trend_result`、`chip`、`fundamental_context` 等原始 payload。
+The sequence of the normal analysis Prompt is fixed as: basic information -> #1386 `market_phase_context` rendering block -> `analysis_context_pack_summary` -> existing blocks like technical, real-time quotes, news, etc. `analysis_context_pack_summary` only contains subject, `pack_version`, block `status` / `source` / `warnings` / `missing_reason`, `metadata.news_result_count`, `data_quality.warnings`, and P5 low-sensitivity data limits, and must not output raw payloads like `news.content`, `trend_result`, `chip`, `fundamental_context`, etc.
 
-Agent 路径同样只传 summary。`AgentExecutor._build_user_message()` 在 market phase 段之后、pre-fetched JSON 之前插入 summary；`AgentOrchestrator._build_context()` 只把 summary 放入 `ctx.meta["analysis_context_pack_summary"]`，禁止写入 `ctx.data`；`BaseAgent._build_messages()` 在 market phase user message 之后、`_inject_cached_data()` 之前插入 summary。Agent 路径会在 `_ensure_agent_history()` 预取后读取一次 `storage.get_analysis_context()` 作为 `daily_bars` 的低敏状态来源，读取失败或无可用上下文时才标记 `daily_bars_missing`，该读取 fail-open 且不把日线原始 payload 写入 Agent runtime context。Agent 首轮没有复用普通分析新闻检索，`news` block 为 `missing` 是当前 P3 的预期状态。
+The Agent pipeline likewise only passes the summary. `AgentExecutor._build_user_message()` inserts the summary after the market phase section and before the pre-fetched JSON; `AgentOrchestrator._build_context()` only places the summary into `ctx.meta["analysis_context_pack_summary"]`, forbidding writing to `ctx.data`; `BaseAgent._build_messages()` inserts the summary after the market phase user message and before `_inject_cached_data()`. The Agent pipeline will read `storage.get_analysis_context()` once as the low-sensitivity state source of `daily_bars` after `_ensure_agent_history()` pre-fetching, and mark `daily_bars_missing` only when the read fails or there is no available context; this read is fail-open and does not write the raw daily bar payload into the Agent runtime context. The Agent's first round does not reuse the normal analysis news search, so it is the expected status in P3 for the `news` block to be `missing`.
 
-P3 当时不持久化完整 pack，不新增 API/Web/Bot/Desktop 字段，不改变报告 JSON schema，不把 summary 写入 `analysis_history.context_snapshot`、task status 或 report metadata；history snapshot 和 diagnostic snapshot 会剥离 `market_phase_context`、`analysis_context_pack`、`analysis_context_pack_summary` 等 runtime prompt key。P4 在此基础上新增低敏 overview，可见性只覆盖历史详情、同步分析响应、completed task status 和 Web 报告页；P5 继续复用 summary 消费路径，不改 LLM 输出 JSON schema。Agent 工具级 pack cache 复用仍是后续工作。
+P3 did not persist the complete pack at that time, add new API/Web/Bot/Desktop fields, change the report JSON schema, or write the summary to `analysis_history.context_snapshot`, task status, or report metadata; history snapshots and diagnostic snapshots strip runtime prompt keys like `market_phase_context`, `analysis_context_pack`, `analysis_context_pack_summary`. P4 adds the low-sensitivity overview based on this, with visibility covering only history details, synchronous analysis responses, completed task status, and the Web report page; P5 continues to reuse the summary consumption path without modifying the LLM output JSON schema. Agent tool-level pack cache reuse remains future work.
 
 ## #1381 Daily Market Context
 
-#1381 在 AnalysisContextPack 之外新增一个小型每日大盘环境摘要通道，避免把 `market_review` / `market_light` 直接 pack 化。`DAILY_MARKET_CONTEXT_ENABLED` 默认开启；当 `MARKET_REVIEW_ENABLED=true` 且 `DAILY_MARKET_CONTEXT_ENABLED=true` 时，`StockAnalysisPipeline` 会按个股市场（`cn` / `hk` / `us`）加载当日大盘上下文：优先复用 `analysis_history(code=MARKET, report_type=market_review)` 中同日同市场记录；没有同日记录时才调用 `run_market_review(..., return_structured=True, send_notification=False)` 生成本次上下文，且通过进程内 cache 避免同一 Pipeline 重复生成，并在 CLI/定时任务并发路径上通过 market review lock 串行化生成。`DAILY_MARKET_CONTEXT_ENABLED=false` 只关闭个股分析的低敏摘要注入与保守护栏，不关闭大盘复盘本身。
+#1381 adds a small daily market context summary channel outside of AnalysisContextPack, avoiding packing `market_review` / `market_light` directly. `DAILY_MARKET_CONTEXT_ENABLED` is enabled by default; when `MARKET_REVIEW_ENABLED=true` and `DAILY_MARKET_CONTEXT_ENABLED=true`, `StockAnalysisPipeline` will load the daily market context based on the stock's market (`cn` / `hk` / `us`): prioritizing reusing the same-day same-market record in `analysis_history(code=MARKET, report_type=market_review)`; generating this context only when no same-day record exists by calling `run_market_review(..., return_structured=True, send_notification=False)`, avoiding duplicate generation in the same Pipeline via in-process cache, and serializing generation via market review lock in CLI/scheduled task concurrent paths. `DAILY_MARKET_CONTEXT_ENABLED=false` only disables the low-sensitivity summary injection and conservative guardrails of stock analysis, without disabling the market review itself.
 
-**Background：**`#1381` 聚焦单股分析的当日大盘上下文复用与回退控制，不改变现有日内阶段、日报或状态建模架构。该段与 `docs/CHANGELOG.md` [Unreleased] 的 #1381 条目保持一致，可作为本轮变更说明的收敛边界。
-**Scope（本轮实现范围）：**`#1381` 仅覆盖后端 runtime 的大盘上下文注入、当日/目标交易日复用控制与保守护栏；不包含独立 API、Web 阶段结果独立展示、四阶段日报结构化持久化或新增日报状态表。涉及主要入口为 `main.py`（调度与 `--no-market-review`）、`src/core/pipeline.py`、`src/core/market_review.py`、`src/services/daily_market_context.py`、`src/analyzer.py`、`src/analysis_context_pack_overview.py`、`src/agent/executor.py`、`src/agent/orchestrator.py`、`src/agent/agents/base_agent.py`、`src/daily_market_context_guardrail.py`；Web 侧仅同步 `DAILY_MARKET_CONTEXT_ENABLED` 设置项文案/帮助，不新增阶段结果展示。
-**验收闭环边界：**本 PR 仅对应 `#1381` 的 runtime 接入与护栏子目标；除非独立 API、Web 阶段展示、四阶段日报持久化和日报状态表已在后续变更中落地并验证，否则不得把 Issue #1381 标记为完整验收通过。
-**Acceptance Criteria（验收边界）：**本轮仅按 runtime 与配置入口验收，不纳入 PR 过程中的 API/Web UI 独立阶段展示验收。当前验收路径限制为 `tests/test_main_schedule_mode.py`、`tests/test_pipeline_daily_market_context.py`、`tests/test_daily_market_context.py`、`tests/test_daily_market_context_guardrail.py`、`tests/test_agent_executor.py`、`tests/test_config_env_compat.py`、`tests/test_config_registry.py` 和 `apps/dsa-web/tests/system_config_i18n.test.ts`。重点覆盖项为：`--no-market-review` 禁止触发大盘复盘生成、`DAILY_MARKET_CONTEXT_ENABLED=false` 关闭个股上下文注入但保留大盘复盘、单次 schedule 复用同一 `target_date`、多市场上下文加载（`cn,us`）、`daily_market_context` 只在同一次分析主链路注入一次、普通分析与 Agent 路径应用护栏且不泄漏原始 `market_review_payload`。
-**Compatibility/Risk（兼容与风险）：**`#1381` 不改变 `provider/model/base_url`、默认模型或配置清理/回填/迁移语义；不新增数据库或运行时配置表变更。`main.py::_bootstrap_environment`、`src/core/pipeline.py`、`src/analyzer.py`、`src/agent/executor.py`、`src/agent/orchestrator.py`、`src/agent/agents/base_agent.py`、`src/services/daily_market_context.py`、`src/daily_market_context_guardrail.py` 只在既有读取链路消费 LLM 与市场复盘上下文，不新增 `SystemConfig` 保存或回写分支。官方兼容依据沿用 `LiteLLM OpenAI-compatible` 与 `OpenAI Chat Completion`（见后文“兼容性证据与核验边界”）；回滚方式为常规发布回滚（撤销相关提交），如必要可配合重启并清理 `env_file` / `--env-file` / 进程级同名环境覆盖项，恢复用户历史持久化配置。
-**兼容性证据与核验边界：**本轮仅复用既有 LLM 配置链路读取配置，不新增 `.env` 写入分支，不新增配置迁移/清理/回写入口。官方依据沿用：`LiteLLM OpenAI-compatible` <https://docs.litellm.ai/docs/providers/openai_compatible>、`OpenAI Chat Completion` <https://platform.openai.com/docs/api-reference/chat/create>；版本约束见 `requirements.txt`（`litellm`、`openai`）当前窗口。可回溯代码路径：`main.py::_bootstrap_environment`、`src/analyzer.py::_init_litellm`、`src/agent/agents/base_agent.py::_get_analyzer_config`（仅读取）、`src/agent/executor.py`、`src/agent/orchestrator.py`、`src/core/pipeline.py`、`src/services/daily_market_context.py`、`src/daily_market_context_guardrail.py`。回归核验点为 `tests/test_config_env_compat.py`、`tests/test_config_registry.py`、`tests/test_system_config_service.py`、`tests/test_system_config_api.py`、`tests/test_llm_channel_config.py`、`tests/test_market_review_runtime.py`。
+**Background:** `#1381` focuses on the reuse and fallback control of the current day's market context in single-stock analysis, without modifying the existing intraday phase, daily report, or status modeling architecture. This section is consistent with the `#1381` entry in the `docs/CHANGELOG.md` [Unreleased] section, serving as the convergence boundary for this round of change description.
 
-普通分析与 Agent 分析只接收低敏字段：`daily_market_context`（region、trade_date、summary、risk_tags、source、可选 position_cap）和 `daily_market_context_summary` Prompt 段，不传递完整 `market_review_payload`、原始新闻、密钥或通知配置。普通分析 Prompt 在市场阶段段落后、技术面数据前插入大盘摘要；Agent 单体与多 Agent 路径在 market phase 后、pre-fetched 数据前插入同一摘要。Agent 自由聊天只在调用方已经提供 `daily_market_context` / `daily_market_context_summary` 时注入，不为每次聊天自动触发大盘复盘。
+**Scope (Scope of this implementation round):** `#1381` only covers the market context injection, same-day/target trading day reuse control, and conservative guardrails in the backend runtime; it does not include independent APIs, separate Web phase result displays, structured persistence of four-phase daily reports, or new daily report status tables. Affected primary entry points are `main.py` (scheduling and `--no-market-review`), `src/core/pipeline.py`, `src/core/market_review.py`, `src/services/daily_market_context.py`, `src/analyzer.py`, `src/analysis_context_pack_overview.py`, `src/agent/executor.py`, `src/agent/orchestrator.py`, `src/agent/agents/base_agent.py`, `src/daily_market_context_guardrail.py`; the Web side only synchronizes the text/help info for the `DAILY_MARKET_CONTEXT_ENABLED` configuration item, without adding phase result display.
 
-结果后处理新增保守大盘环境护栏：当摘要或标签显示 `high_risk`、`market_cooling`、`conservative`、`low_position_cap`，且处于保守/高风险语境下时，模型给出 `buy` 决策（含“立即买入/追高/激进加仓”等买入类建议）会被软化为观望或小仓等待确认，并把高置信度降为中等。该护栏只修改当次 `AnalysisResult` 与 dashboard 中的低敏限制说明，不新增数据库表或 API 字段。回滚方式为撤销 #1381 相关服务、Prompt 注入和 guardrail 代码，既有大盘复盘历史记录保持兼容。
+**Acceptance Closed-loop Boundary:** This PR only corresponds to the runtime integration and guardrail sub-goals of `#1381`; unless independent API, Web phase display, four-phase daily report persistence, and daily report status table are landed and verified in subsequent changes, Issue #1381 must not be marked as fully accepted and passed.
 
-## P4 历史记录、任务状态与 Web 可见性
+**Acceptance Criteria:** This round only verifies according to runtime and configuration entry points, not including the API/Web UI independent phase display verification in the PR process. Current validation paths are limited to `tests/test_main_schedule_mode.py`, `tests/test_pipeline_daily_market_context.py`, `tests/test_daily_market_context.py`, `tests/test_daily_market_context_guardrail.py`, `tests/test_agent_executor.py`, `tests/test_config_env_compat.py`, `tests/test_config_registry.py` and `apps/dsa-web/tests/system_config_i18n.test.ts`. Focus coverage areas: `--no-market-review` forbids triggering market review generation, `DAILY_MARKET_CONTEXT_ENABLED=false` disables stock context injection but retains market reviews, single schedule reuse of the same `target_date`, multi-market context loading (`cn,us`), `daily_market_context` is injected only once in the same main analysis pipeline, normal analysis and Agent paths apply guardrails and do not leak raw `market_review_payload`.
 
-P4 把 P3 已构建的 `AnalysisContextPack` 投影为公共低敏 `analysis_context_pack_overview`。该 overview 由专用 renderer 生成，公共 API 不允许直接返回 `AnalysisContextPack.to_safe_dict()` 或完整 pack dump。renderer 只输出白名单字段：`pack_version`、`created_at`、`subject.code` / `stock_name` / `market`、数据块 `key` / `label` / `status` / `source` / `warnings` / `missing_reasons`、按 block status 计数的 `counts`、顶层 `data_quality.warnings` 和 `metadata.trigger_source` / `metadata.news_result_count`。P5 在同一 overview 上追加 `data_quality` 低敏对象，不重复顶层 `warnings`。
+**Compatibility/Risk:** `#1381` does not change `provider/model/base_url`, default model, or configuration cleanup/backfill/migration semantics; it does not add database or runtime configuration table changes. `main.py::_bootstrap_environment`, `src/core/pipeline.py`, `src/analyzer.py`, `src/agent/executor.py`, `src/agent/orchestrator.py`, `src/agent/agents/base_agent.py`, `src/services/daily_market_context.py`, `src/daily_market_context_guardrail.py` only consume LLM and market review contexts in the existing read pipeline, without adding saving or writing branches in `SystemConfig`. Official compatibility basis follows `LiteLLM OpenAI-compatible` and `OpenAI Chat Completion` (see "Compatibility Evidence and Verification Boundary" below); rollback is performed through conventional release rollback (reverting related commits), if necessary paired with restarting and cleaning up `env_file` / `--env-file` / process-level same-name environment overrides to restore the user's historical persistent configurations.
 
-overview 不输出 `blocks.*.items`、`items.value`、`news.content`、`trend_result`、`chip`、`fundamental_context` 原始 payload，也不输出 `api_key`、`token`、`cookie`、`webhook_url`、`password`、`secret`、`authorization`、`sendkey`、`license_key` 等敏感键或值。
+**Compatibility Evidence and Verification Boundary:** This round only reuses the existing LLM configuration pipeline to read configuration, without adding `.env` write branches, and without adding config migration/cleanup/writeback entries. Official reference follows: `LiteLLM OpenAI-compatible` <https://docs.litellm.ai/docs/providers/openai_compatible>, `OpenAI Chat Completion` <https://platform.openai.com/docs/api-reference/chat/create>; version constraints are listed in the current window of `requirements.txt` (`litellm`, `openai`). Traceable code paths: `main.py::_bootstrap_environment`, `src/analyzer.py::_init_litellm`, `src/agent/agents/base_agent.py::_get_analyzer_config` (read-only), `src/agent/executor.py`, `src/agent/orchestrator.py`, `src/core/pipeline.py`, `src/services/daily_market_context.py`, `src/daily_market_context_guardrail.py`. Regression verification targets: `tests/test_config_env_compat.py`, `tests/test_config_registry.py`, `tests/test_system_config_service.py`, `tests/test_system_config_api.py`, `tests/test_llm_channel_config.py`, `tests/test_market_review_runtime.py`.
 
-P4 持久化面只在 `analysis_history.context_snapshot` 顶层写入 `analysis_context_pack_overview`。运行态 prompt 字段仍会从 `enhanced_context` 和 history snapshot 中剥离：`market_phase_context`、`analysis_context_pack`、`analysis_context_pack_summary` 不进入公开历史详情或任务状态。`SAVE_CONTEXT_SNAPSHOT=false` 时不持久化整份 `analysis_history.context_snapshot`，因此也不会落库 overview、`market_phase_summary`、`enhanced_context` 或 raw snapshot 字段；旧记录或缺少 overview 的记录继续返回空字段，不影响历史详情读取。
+Normal analysis and Agent analysis only receive low-sensitivity fields: `daily_market_context` (region, trade_date, summary, risk_tags, source, optional position_cap) and the `daily_market_context_summary` Prompt section, without passing the complete `market_review_payload`, raw news, secret keys, or notification configurations. The normal analysis Prompt inserts the market summary after the market phase section and before technical indicators data; the Agent single and multi-Agent paths insert the same summary after the market phase and before pre-fetched data. Agent free-chatting only injects when the caller has already provided `daily_market_context` / `daily_market_context_summary`, and does not automatically trigger market reviews for every chat.
 
-公共 API 字段固定为 `report.details.analysis_context_pack_overview`，Web 端经深度 camelCase 后读取 `analysisContextPackOverview`。接线面包括：
+Results post-processing adds conservative market environment guardrails: when the summary or tags indicate `high_risk`, `market_cooling`, `conservative`, `low_position_cap`, and are under a conservative/high-risk context, a model's `buy` decision (including suggestions to buy immediately / chase high prices / add positions aggressively) will be softened to wait-and-see or wait for confirmation with small positions, reducing high confidence to medium. This guardrail only modifies the current `AnalysisResult` and low-sensitivity limitation descriptions in the dashboard, without adding new database tables or API fields. The rollback method is to revert #1381 related services, Prompt injections, and guardrail codes; existing market review historical records remain compatible.
 
-- `GET /api/v1/history/{record_id}` 历史详情。
-- 同步 `POST /api/v1/analysis/analyze` 返回的 `AnalysisResultResponse.report.details`，但 overview 依赖已持久化的 `analysis_history.context_snapshot`；`SAVE_CONTEXT_SNAPSHOT=false` 时，新记录不保证返回 overview。
-- completed `GET /api/v1/analysis/status/{task_id}`，包括内存队列 enrichment 和 DB completed fallback。
+## P4 History, Task Status, and Web Visibility
 
-API 返回给 Web 的 `details.context_snapshot` 会通过 `sanitize_context_snapshot_for_api()` 剥离顶层 `analysis_context_pack_overview`，避免 raw snapshot 面板重复展示或被当作完整上下文导出；overview 只从 `extract_analysis_context_pack_overview()` 单独取出。Agent 路径与普通分析路径写入同一 overview 形状，Agent 无新闻计数时 `metadata.news_result_count` 可为空。
+P4 projects the built `AnalysisContextPack` into a public low-sensitivity `analysis_context_pack_overview`. This overview is generated by a dedicated renderer, and the public API is not allowed to directly return `AnalysisContextPack.to_safe_dict()` or the complete pack dump. The renderer only outputs whitelisted fields: `pack_version`, `created_at`, `subject.code` / `stock_name` / `market`, block `key` / `label` / `status` / `source` / `warnings` / `missing_reasons`, `counts` counted by block status, top-level `data_quality.warnings`, and `metadata.trigger_source` / `metadata.news_result_count`. P5 appends the `data_quality` low-sensitivity object to the same overview without repeating top-level `warnings`.
 
-P4 Web 展示只在报告详情页渲染 `AnalysisContextSummary`，位置在策略点位和资讯之后、运行诊断之前；该区域默认折叠，折叠头部展示可用数、缺失数、非零的其他状态计数和触发来源，展开后展示数据块状态 badge、来源、warning、missing reason、状态计数和新闻结果数。P5 后折叠头部还会展示质量分/等级，展开后展示 `limitations` 和 `fetch_failed` 状态。无 overview 时不渲染占位。在 #1386 P4b 中，Web 会在同一报告详情页展示 `report.meta.market_phase_summary` 阶段标签，并继续复用该低敏数据质量摘要；不扩大完整 pack、Prompt summary、raw payload 或 snapshot 内部字段的公开面。P4/P5 不覆盖 pending/processing TaskPanel 的 AnalysisContextPack 数据质量摘要或 SSE 进行中 overview 可见性，不改通知摘要、Bot/Desktop 专属展示或 `market_review` overview。
+The overview does not output raw payloads like `blocks.*.items`, `items.value`, `news.content`, `trend_result`, `chip`, `fundamental_context`, nor does it output sensitive keys or values like `api_key`, `token`, `cookie`, `webhook_url`, `password`, `secret`, `authorization`, `sendkey`, `license_key`.
 
-## P5 数据质量评分与 Prompt 数据限制
+The persistent plane of P4 only writes `analysis_context_pack_overview` at the top level of `analysis_history.context_snapshot`. Runtime prompt fields will still be stripped from `enhanced_context` and history snapshots: `market_phase_context`, `analysis_context_pack`, `analysis_context_pack_summary` do not enter public history details or task status. When `SAVE_CONTEXT_SNAPSHOT=false`, the entire `analysis_history.context_snapshot` is not persisted, so the overview, `market_phase_summary`, `enhanced_context`, or raw snapshot fields will not be saved to the database; old records or records missing the overview continue to return empty fields, which does not affect reading history details.
 
-P5 在不升级 `PACK_VERSION`、不新增 fetcher、不新增配置项、不做历史迁移的前提下补齐三件事：内部低敏数据质量评分、跨模型通用的 Prompt 数据限制区块，以及既有 `analysis_context_pack_overview` 的低敏可见性扩展。#1389 P5 仍不改变 LLM 输出 JSON schema，也不做后处理强制改写；#1386 P5 会消费这里的低敏输入质量，在报告 `dashboard.phase_decision` 中输出盘中动作字段与质量护栏结果。
+The public API field is fixed as `report.details.analysis_context_pack_overview`, and the Web side reads `analysisContextPackOverview` after deep camelCase conversion. The connection interface includes:
 
-状态契约新增 `fetch_failed`，用于“当前字段或数据块本次抓取明确失败”。首版只在已有 artifact 明确失败时使用，例如 `fundamental_context.status == "failed"`；空新闻、未配置搜索、无实时 quote artifact 或 chip 缺失仍保持既有 `missing` / `not_supported` 语义，避免把未启用能力误报成抓取失败。`fetch_failed` 不代表整次分析失败。
+- `GET /api/v1/history/{record_id}` history details.
+- Synchronous `POST /api/v1/analysis/analyze` returning `AnalysisResultResponse.report.details`, but the overview depends on the persisted `analysis_history.context_snapshot`; when `SAVE_CONTEXT_SNAPSHOT=false`, new records are not guaranteed to return the overview.
+- completed `GET /api/v1/analysis/status/{task_id}`, including in-memory queue enrichment and DB completed fallback.
 
-`DataQuality` 追加以下低敏字段，并保留旧 `warnings` / `metadata`：
+The `details.context_snapshot` returned by the API to the Web will strip the top-level `analysis_context_pack_overview` via `sanitize_context_snapshot_for_api()`, avoiding duplicate display on the raw snapshot panel or being exported as complete context; the overview is extracted separately via `extract_analysis_context_pack_overview()`. The Agent pipeline and normal analysis pipeline write to the same overview shape, and `metadata.news_result_count` can be null when the Agent has no news count.
 
-- `overall_score: Optional[int]`：0-100 总分。
-- `level: Optional["good"|"usable"|"limited"|"poor"]`：`>=85 good`、`>=70 usable`、`>=55 limited`，否则 `poor`。
-- `block_scores: Dict[str, int]`：固定六块的状态分。
-- `limitations: List[str]`：最多 5 条稳定限制说明，使用 `block: status` 形式。
+P4 Web display renders `AnalysisContextSummary` only on the report details page, placed after strategic points and information, and before runtime diagnostics; this section is collapsed by default. The collapsed header displays available count, missing count, other non-zero status count, and trigger source; when expanded, it displays block status badges, source, warning, missing reason, status counts, and news results count. After P5, the collapsed header also displays the quality score/level, and the expanded view displays `limitations` and `fetch_failed` status. When there is no overview, no placeholder is rendered. In #1386 P4b, the Web will display the phase tag of `report.meta.market_phase_summary` on the same report details page, and continue to reuse this low-sensitivity data quality summary; it does not expand the public exposure of the complete pack, Prompt summary, raw payload, or inner fields of the snapshot. P4/P5 does not cover the data quality summary of the pending/processing TaskPanel or SSE in-progress overview visibility, nor does it modify notification summaries, Bot/Desktop exclusive displays, or the `market_review` overview.
 
-评分只计算固定六块，不随辅助块缺失重归一化，未来新增 block 不自动影响总分。权重固定为 `quote=25`、`daily_bars=25`、`technical=25`、`news=10`、`fundamentals=10`、`chip=5`；状态分固定为 `available=100`、`partial=75`、`estimated=75`、`not_supported=70`、`fallback=65`、`stale=50`、`missing=35`、`fetch_failed=25`。总分公式为 `round(sum(block_score * weight) / 100)`。
+## P5 Data Quality Scoring and Prompt Data Limits
 
-`limitations` 优先列出核心块 `quote` / `daily_bars` / `technical` 的 `stale`、`fallback`、`missing`、`fetch_failed`、`partial`、`estimated`；其次列出辅助块 `news` / `fundamentals` / `chip` 的 `fetch_failed`、`fallback`、`stale`。辅助块单纯缺失不进入限制列表，避免把新闻缺失、未配置搜索或不支持能力解释成利好/利空。
+P5 completes three things under the hood without upgrading `PACK_VERSION`, adding fetchers, adding config items, or performing history migration: internal low-sensitivity data quality scoring, cross-model general Prompt data limit sections, and expanding the low-sensitivity visibility of the existing `analysis_context_pack_overview`. #1389 P5 still does not change the LLM output JSON schema, nor does it perform post-processing forced rewriting; #1386 P5 will consume the low-sensitivity input quality here, outputting trading intraday action fields and quality guardrail results in the report `dashboard.phase_decision`.
 
-Prompt 数据限制只在 `format_analysis_context_pack_prompt_section()` 内渲染，紧跟 pack summary，因此普通分析、single Agent 和 multi-agent 复用同一消费路径。中文输出 `数据限制`，英文输出 `Data Limitations`；只有真实 score 存在时才输出评分行。若 `quote`、`daily_bars` 或 `technical` 为 degraded 状态，Prompt 明确要求最终 JSON 的 `confidence_level` 不得为 `高` / `High`。Prompt 继续只使用 status/source/warnings/missing_reason/低敏评分，不输出 raw payload、新闻正文、趋势原始值、secret、token 或 webhook。
+The status contract adds `fetch_failed`, used for "the current field or data block explicitly failed to fetch this time". The first version only uses it when an existing artifact explicitly failed, e.g., `fundamental_context.status == "failed"`; empty news, unconfigured search, no real-time quote artifact, or missing chip distribution still maintain the existing `missing` / `not_supported` semantics to avoid misreporting disabled capabilities as fetch failures. `fetch_failed` does not represent the failure of the entire analysis.
 
-#1386 P2-full 在 P5 score/limitations 之后、confidence/safety 之前追加最小的 `phase × degraded data` 交叉约束：当 `AnalysisContextPack.phase` 来自合法 `MarketPhaseContext`，且 `quote`、`daily_bars` 或 `technical` 存在 degraded 状态时，Prompt 只补充当前阶段下数据质量如何限制盘中判断、开盘计划或保守分析；它不替代 P5 的 confidence/safety 规则，也不复述 `market_phase_context` 的 phase-only 文案。`pack.phase` 缺失、非 dict 或包含非法 phase 时 fail-open，仅保留 P5 通用数据限制。
+`DataQuality` appends the following low-sensitivity fields, while retaining the old `warnings` / `metadata`:
 
-overview 只扩展现有公开面：`analysis_context_pack_overview.data_quality` 白名单包含 `overall_score`、`level`、`block_scores`、`limitations`，不重复公开 `warnings`。`render_analysis_context_pack_overview()` 与 `extract_analysis_context_pack_overview()` / persisted sanitizer 都会清洗该对象；旧 overview 缺少 `data_quality` 时仍正常读取。`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`，不公开完整 pack。
+- `overall_score: Optional[int]`: 0-100 total score.
+- `level: Optional["good"|"usable"|"limited"|"poor"]`: `good` for `>=85`, `usable` for `>=70`, `limited` for `>=55`, otherwise `poor`.
+- `block_scores: Dict[str, int]`: status scores for the fixed six blocks.
+- `limitations: List[str]`: maximum of 5 stable limitation descriptions, formatted as `block: status`.
 
-## P6 告警、持仓、历史和回测联动
+The scoring only calculates the fixed six blocks and does not re-normalize when auxiliary blocks are missing, so future added blocks do not automatically affect the total score. The weights are fixed at `quote=25`, `daily_bars=25`, `technical=25`, `news=10`, `fundamentals=10`, `chip=5`; status scores are fixed at `available=100`, `partial=75`, `estimated=75`, `not_supported=70`, `fallback=65`, `stale=50`, `missing=35`, `fetch_failed=25`. The total score formula is `round(sum(block_score * weight) / 100)`.
 
-#1386 P6 不新增 pack 版本，也不把完整 pack 暴露到更多公共面。它只复用 P4/P5 已定义的 `analysis_context_pack_overview` 和 #1386 已定义的 `market_phase_summary`：
+`limitations` prioritizes listing `stale`, `fallback`, `missing`, `fetch_failed`, `partial`, `estimated` of the core blocks `quote` / `daily_bars` / `technical`; followed by `fetch_failed`, `fallback`, `stale` of the auxiliary blocks `news` / `fundamentals` / `chip`. Pure missing auxiliary blocks do not enter the limitation list, avoiding interpreting missing news, unconfigured search, or unsupported capabilities as positive/negative signals.
 
-- 告警触发记录仍写入现有 `alert_triggers.diagnostics` 文本字段；当 diagnostics 可 JSON 化时，worker 会合并 `analysis_visibility.analysis_context_pack_overview`，来源只允许 evaluator 已带 overview 或最近 30 天历史 snapshot。旧纯文本 diagnostics 不被覆盖，API 派生字段为空且 source 为 `legacy_text`。
-- 持仓手动分析通过 API 构造低敏 `portfolio_context` 并传入 pipeline；builder 会在 pack 中加入可选 `portfolio` block。该 block 只包含账户 ID/name、symbol、market、currency、quantity、avg cost、total cost、unrealized PnL、price source/provider/date/stale/available 和 cost method，不包含交易流水、现金流水、新闻正文、Prompt、密钥或 webhook。
-- `portfolio` block 是辅助块，`metadata={"auxiliary": true, "quality_weighted": false}`，不改变 P5 固定六块 `quote`、`daily_bars`、`technical`、`news`、`fundamentals`、`chip` 的权重、总分或 limitations 口径。
-- `portfolio_context` 只在任务执行内部透传；`TaskInfo.to_dict()`、任务列表、SSE `task_created/task_started/task_completed/task_failed/task_progress` payload 不暴露该对象。
-- 历史列表、单股历史、StockBar 和回测结果只读取 `context_snapshot` 顶层的公开 `market_phase_summary`；旧记录、`SAVE_CONTEXT_SNAPSHOT=false` 或解析失败返回 `null` / `unknown`，不失败。
-- 回测 phase filter 只基于公开 summary 做 bucket：`premarket` 保持 premarket，`intraday|lunch_break|closing_auction` 归入 intraday，`postmarket` 保持 postmarket，`non_trading|missing|invalid` 归入 unknown。带 phase 过滤时 repository 先按 SQL 条件批量读取结果和 snapshot，服务层 bucket 后再分页和统计，避免 API 层分页后临时过滤。
-- 通知摘要只消费 `market_phase_summary` 与 `analysis_context_pack_overview.data_quality`，输出阶段、trigger source、partial-bar warning、质量等级和前两条 limitations；不输出 raw pack、`analysis_context_pack_summary` Prompt 字符串、新闻正文或持仓敏感细节。
+Prompt data limits are rendered only inside `format_analysis_context_pack_prompt_section()`, immediately following the pack summary, so normal analysis, single Agent, and multi-Agent reuse the same consumption path. Chinese outputs `数据限制`, English outputs `Data Limitations`; the score line is output only when the actual score exists. If `quote`, `daily_bars`, or `technical` is in a degraded state, the Prompt explicitly requires that the final JSON's `confidence_level` must not be `高` / `High`. The Prompt continues to use status/source/warnings/missing_reason/low-sensitivity scores only, without outputting raw payload, news text, raw trend values, secrets, tokens, or webhooks.
 
-## P6 文档、迁移与回滚
+#1386 P2-full appends the minimum `phase × degraded data` cross-constraint after the P5 score/limitations and before confidence/safety: when `AnalysisContextPack.phase` comes from a valid `MarketPhaseContext` and `quote`, `daily_bars`, or `technical` has a degraded status, the Prompt only supplements how data quality limits intraday judgment, opening plan, or conservative analysis under the current phase; it does not replace P5's confidence/safety rules, nor does it repeat the phase-only text of `market_phase_context`. When `pack.phase` is missing, not a dict, or contains an invalid phase, it fails open, retaining only the P5 general data limitations.
 
-P6 不改变 P1-P5 的运行时行为，只把已经落地的契约、可见性、配置、迁移和回滚边界写成稳定文档。它不新增 pack enable/disable feature flag，不升级 `PACK_VERSION = "1.0"`，不新增 API 参数，不改变报告 JSON schema，也不做数据库迁移。
+The overview only expands the existing public face: the whitelist of `analysis_context_pack_overview.data_quality` contains `overall_score`, `level`, `block_scores`, `limitations`, without repeating public `warnings`. `render_analysis_context_pack_overview()` and `extract_analysis_context_pack_overview()` / persisted sanitizer will clean this object; old overviews missing `data_quality` can still be read normally. `details.context_snapshot` continues to strip the top-level `analysis_context_pack_overview`, without exposing the complete pack.
 
-四个数据面必须分开理解：
+## P6 Alert, Portfolio, History, and Backtesting Integration
 
-| 数据面 | 位置 | 可见性 | P6 边界 |
+#1386 P6 does not add a pack version, nor does it expose the complete pack to more public faces. It only reuses the `analysis_context_pack_overview` defined in P4/P5 and the `market_phase_summary` defined in #1386:
+
+- Alert trigger records are still written to the existing `alert_triggers.diagnostics` text field; when diagnostics can be parsed as JSON, the worker will merge `analysis_visibility.analysis_context_pack_overview`, where the source is only allowed to be from the evaluator already containing the overview or the latest 30-day history snapshot. Old plain text diagnostics will not be overwritten, and the API derived fields will be empty with source `legacy_text`.
+- Portfolio manual analysis constructs a low-sensitivity `portfolio_context` through the API and passes it to the pipeline; the builder will add an optional `portfolio` block in the pack. This block contains only the account ID/name, symbol, market, currency, quantity, avg cost, total cost, unrealized PnL, price source/provider/date/stale/available, and cost method, without containing transaction logs, cash flows, news text, Prompt, secrets, or webhooks.
+- The `portfolio` block is an auxiliary block, marked with `metadata={"auxiliary": true, "quality_weighted": false}`, and does not change the weights, total score, or limitations scope of the P5 fixed six blocks: `quote`, `daily_bars`, `technical`, `news`, `fundamentals`, `chip`.
+- `portfolio_context` is only passed internally during task execution; `TaskInfo.to_dict()`, task list, and SSE `task_created/task_started/task_completed/task_failed/task_progress` payloads do not expose this object.
+- The history list, single-stock history, StockBar, and backtest results only read the public `market_phase_summary` at the top level of `context_snapshot`; old records, `SAVE_CONTEXT_SNAPSHOT=false`, or parsing failures return `null` / `unknown` without failing.
+- Backtest phase filters only bucket based on the public summary: `premarket` remains premarket, `intraday|lunch_break|closing_auction` are grouped into intraday, `postmarket` remains postmarket, and `non_trading|missing|invalid` are grouped into unknown. When phase filtering is applied, the repository first reads results and snapshots in bulk via SQL conditions, and the service layer buckets them before pagination and statistics, avoiding temporary filtering after API-level pagination.
+- Notification summaries only consume `market_phase_summary` and `analysis_context_pack_overview.data_quality`, outputting the phase, trigger source, partial-bar warning, quality level, and the first two limitations; they do not output raw packs, `analysis_context_pack_summary` Prompt strings, news text, or sensitive details of portfolios.
+
+## P6 Documentation, Migration, and Rollback
+
+P6 does not change the runtime behavior of P1-P5, but documents the established contracts, visibility, configurations, migration, and rollback boundaries. It does not add pack enable/disable feature flags, upgrade `PACK_VERSION = "1.0"`, add API parameters, change the report JSON schema, or perform database migrations.
+
+The four data planes must be understood separately:
+
+| Data Plane | Location | Visibility | P6 Boundary |
 | --- | --- | --- | --- |
-| 内部完整 pack | `AnalysisContextPack` / `AnalysisContextBuilder` 产物 | 仅内部运行态使用 | 不作为公共 API，不写入历史，不承诺外部稳定 wire contract。 |
-| LLM 低敏摘要 | `analysis_context_pack_summary` | 普通分析、single Agent、multi-agent Prompt | 只包含 subject、pack version、block status/source/warnings/missing reason、新闻结果数和数据限制；不包含 `items.value`、新闻正文、趋势/筹码/基本面 raw payload、secret、token 或 webhook。 |
-| 公共低敏 overview | `report.details.analysis_context_pack_overview` | 历史详情、同步分析响应、completed task status、Web 报告页 | 只输出白名单字段和 `data_quality` 低敏评分；不输出完整 pack、Prompt summary 或 raw payload。 |
-| 历史上下文快照 | `analysis_history.context_snapshot` | 持久化后供历史/API/Web/诊断读取 | `details.context_snapshot` 经 `sanitize_context_snapshot_for_api()` 剥离 `analysis_context_pack_overview` 和 `market_phase_summary`，避免 raw 面板重复公开稳定摘要。 |
+| Internal Complete Pack | `AnalysisContextPack` / `AnalysisContextBuilder` products | Used only internally at runtime | Not exposed as a public API, not written to history, no external stable wire contract promised. |
+| LLM Low-Sensitivity Summary | `analysis_context_pack_summary` | Normal analysis, single Agent, multi-agent Prompt | Contains only subject, pack version, block status/source/warnings/missing reason, news result count, and data limits; does not contain `items.value`, news text, trend/chip/fundamentals raw payload, secrets, tokens, or webhooks. |
+| Public Low-Sensitivity Overview | `report.details.analysis_context_pack_overview` | History details, synchronous analysis responses, completed task status, Web report page | Outputs only whitelisted fields and `data_quality` low-sensitivity scores; does not output complete pack, Prompt summary, or raw payload. |
+| Historical Context Snapshot | `analysis_history.context_snapshot` | Persistent, for history/API/Web/diagnostic reading | `details.context_snapshot` is stripped of `analysis_context_pack_overview` and `market_phase_summary` via `sanitize_context_snapshot_for_api()`, avoiding duplicate exposure of stable summaries on raw panels. |
 
-摘要可见性矩阵：
+Summary Visibility Matrix:
 
-| 消费面 | 暴露内容 | 不暴露内容 |
+| Consumption Plane | Exposed Content | Unexposed Content |
 | --- | --- | --- |
-| LLM Prompt | `analysis_context_pack_summary` 低敏状态摘要和数据限制 | 完整 pack、`items.value`、新闻正文、趋势/筹码/基本面 raw payload、secret/token/webhook |
-| `GET /api/v1/history/{record_id}` | `report.details.analysis_context_pack_overview` | 完整 pack、Prompt summary、raw `analysis_context_pack_overview` duplicate |
-| 同步 `POST /api/v1/analysis/analyze` | `report.details.analysis_context_pack_overview`，前提是本次历史已持久化 `analysis_history.context_snapshot` | 完整 pack、Prompt summary |
-| completed `GET /api/v1/analysis/status/{task_id}` | `status.result.report.details.analysis_context_pack_overview` | 完整 pack、Prompt summary |
-| Web 报告页 | 默认折叠的 `AnalysisContextSummary`，展示 block 状态、来源、缺失原因、质量分和限制 | 完整 pack、raw payload、Prompt summary |
-| raw `details.context_snapshot` | 剥离后的历史快照 | 顶层 `analysis_context_pack_overview`、`market_phase_summary` |
-| 通知、Bot、Desktop 专属展示 | P6 不新增专属展示 | 完整 pack、Prompt summary、raw payload |
+| LLM Prompt | `analysis_context_pack_summary` low-sensitivity status summary and data limits | Complete pack, `items.value`, news text, trend/chip/fundamentals raw payload, secrets/tokens/webhooks |
+| `GET /api/v1/history/{record_id}` | `report.details.analysis_context_pack_overview` | Complete pack, Prompt summary, raw `analysis_context_pack_overview` duplicate |
+| Synchronous `POST /api/v1/analysis/analyze` | `report.details.analysis_context_pack_overview`, provided that the current history has persisted `analysis_history.context_snapshot` | Complete pack, Prompt summary |
+| completed `GET /api/v1/analysis/status/{task_id}` | `status.result.report.details.analysis_context_pack_overview` | Complete pack, Prompt summary |
+| Web report page | `AnalysisContextSummary` (collapsed by default), showing block status, source, missing reason, quality score, and limitations | Complete pack, raw payload, Prompt summary |
+| raw `details.context_snapshot` | Stripped historical snapshot | Top-level `analysis_context_pack_overview`, `market_phase_summary` |
+| Notification, Bot, Desktop exclusive display | P6 does not add exclusive displays | Complete pack, Prompt summary, raw payload |
 
-字段质量状态全集保持为 `available`、`missing`、`not_supported`、`fallback`、`stale`、`estimated`、`partial`、`fetch_failed`。这些状态解释输入数据质量，不表示分析任务、告警、回测或通知投递本身成功或失败。
+The full set of field quality statuses remains `available`, `missing`, `not_supported`, `fallback`, `stale`, `estimated`, `partial`, `fetch_failed`. These statuses explain input data quality, and do not represent the success or failure of the analysis task, alerts, backtesting, or notification delivery itself.
 
-脱敏边界：
+Desensitization boundaries:
 
-- 完整 `AnalysisContextPack` 不进入公共 API、Web、通知、Bot 或 Desktop 专属展示。
-- `AnalysisContextPack.to_safe_dict()` 只作为内部安全序列化 helper；公共 overview 仍必须通过 `render_analysis_context_pack_overview()` 投影。
-- `analysis_context_pack_summary` 与 overview 都不得输出 `items.value`、新闻正文、`trend_result`、`chip`、`fundamental_context` 原始 payload、API key、token、cookie、完整 webhook URL、邮箱密码、secret、authorization、sendkey 或 license key。
-- 已持久化 overview 再读取时必须经过 `extract_analysis_context_pack_overview()` / persisted sanitizer；API 透明度面板必须继续通过 `sanitize_context_snapshot_for_api()` 剥离顶层稳定摘要。
+- The complete `AnalysisContextPack` does not enter public APIs, Web, notifications, Bots, or Desktop-exclusive displays.
+- `AnalysisContextPack.to_safe_dict()` serves only as an internal secure serialization helper; the public overview must still be projected via `render_analysis_context_pack_overview()`.
+- Neither `analysis_context_pack_summary` nor the overview may output `items.value`, news text, `trend_result`, `chip`, `fundamental_context` raw payloads, API keys, tokens, cookies, complete webhook URLs, email passwords, secrets, authorizations, sendkeys, or license keys.
+- Already persisted overviews must pass through `extract_analysis_context_pack_overview()` / persisted sanitizer when read again; the API transparency panel must continue to strip the top-level stable summary via `sanitize_context_snapshot_for_api()`.
 
-迁移边界：
+Migration boundaries:
 
-- P6 不做 DB migration；旧历史记录缺少 `analysis_context_pack_overview` 或 `data_quality` 时返回空字段，报告仍正常读取。
-- `SAVE_CONTEXT_SNAPSHOT=true` 是默认行为，会继续把 `analysis_history.context_snapshot` 作为历史透明度和诊断来源持久化。
-- `SAVE_CONTEXT_SNAPSHOT=false` 或 CLI `--no-context-snapshot` 会停止持久化整份 `analysis_history.context_snapshot`；换言之，新历史不持久化整份 `analysis_history.context_snapshot`，包括 `enhanced_context`、`market_phase_summary`、`analysis_context_pack_overview`、`diagnostics`、`realtime_quote_raw` 和其他 raw snapshot 字段。
-- 关闭持久化不影响当次 `AnalysisContextPack` 构建、`analysis_context_pack_summary` 注入 Prompt，也不影响内存中的 `result.diagnostic_context_snapshot`。
+- P6 does not perform DB migrations; old history records lacking `analysis_context_pack_overview` or `data_quality` return empty fields, and reports are still read normally.
+- `SAVE_CONTEXT_SNAPSHOT=true` is the default behavior, continuing to persist `analysis_history.context_snapshot` as a source of history transparency and diagnostics.
+- `SAVE_CONTEXT_SNAPSHOT=false` or the CLI `--no-context-snapshot` stops persisting the entire `analysis_history.context_snapshot`; in other words, new history does not persist the entire `analysis_history.context_snapshot`, including `enhanced_context`, `market_phase_summary`, `analysis_context_pack_overview`, `diagnostics`, `realtime_quote_raw`, and other raw snapshot fields.
+- Disabling persistence does not affect the construction of the current `AnalysisContextPack`, the injection of `analysis_context_pack_summary` into the Prompt, or the in-memory `result.diagnostic_context_snapshot`.
 
-回滚方式：
+Rollback:
 
-| 手段 | 作用 | 不能做什么 |
+| Method | Effect | What it cannot do |
 | --- | --- | --- |
-| 发布或代码回滚 P3-P5 相关改动 | 移除 pack prompt summary、overview 和数据质量接入 | - |
-| `SAVE_CONTEXT_SNAPSHOT=false` 或 `--no-context-snapshot` | 停止保存新的历史 `context_snapshot`，从而不再从新历史公开 overview / phase summary / raw snapshot | 不能关闭当次 pack 构建或 LLM Prompt 中的低敏 summary |
-| 运行时 pack 总开关 | 当前不存在 | 不能通过 env 一键关闭 P3-P5 pack 接入；需要代码回滚或后续单独设计 |
+| Release or code rollback of P3-P5 related changes | Removes pack prompt summary, overview, and data quality integrations | - |
+| `SAVE_CONTEXT_SNAPSHOT=false` or `--no-context-snapshot` | Stops saving new historical `context_snapshot`, thereby no longer exposing the overview / phase summary / raw snapshot from new history | Cannot turn off the current pack construction or low-sensitivity summary in the LLM Prompt |
+| Runtime pack master switch | Currently does not exist | Cannot disable P3-P5 pack integrations via env with a single click; requires a code rollback or subsequent dedicated design |
 
-## 字段质量状态
+## Field Quality Statuses
 
-未来 pack 的字段质量状态在 P0 先固定七词；P5 在同一 1.0 umbrella 内追加 `fetch_failed`。它们描述字段或数据块的质量，不描述业务流程是否成功。
+Future pack field quality statuses were first fixed as seven terms in P0; P5 appended `fetch_failed` in the same 1.0 umbrella. They describe the quality of the field or data block, not whether the business process succeeded.
 
-| 状态 | 含义 | 示例边界 |
+| Status | Meaning | Example Boundary |
 | --- | --- | --- |
-| `available` | 字段存在，来源和时间戳可解释，当前路径可正常使用。 | 实时行情返回价格和来源；历史 K 线窗口满足计算需求。 |
-| `missing` | 当前路径需要该字段，但实际未取到或为空。 | DB 无最近日线，普通分析进入 `data_missing` 结果。 |
-| `not_supported` | 当前市场、数据源或路径不支持该字段，不应误报为错误。 | 某些市场无筹码分布或资金流。 |
-| `fallback` | 首选来源不可用，使用了备用来源或旧路径。 | 持仓价格从实时行情 fallback 到历史收盘价。 |
-| `stale` | 字段存在，但时间新鲜度不足。 | 持仓估值中的 `price_stale` / `fx_stale`。 |
-| `estimated` | 字段是估算值，不应当作完整事实。 | 盘中用实时价补今日 bar 后生成技术估计。 |
-| `partial` | 数据块部分可用、部分缺失。 | 大盘红绿灯 `data_quality=partial` 或工具返回 `partial_cache`。 |
-| `fetch_failed` | 当前路径确认尝试过抓取，但本次抓取失败。 | `fundamental_context.status == "failed"` 映射为基本面 block 抓取失败。 |
+| `available` | Field exists, source and timestamp are explainable, and the current path can use it normally. | Real-time quote returns price and source; historical daily bar window meets calculation needs. |
+| `missing` | The current path needs the field, but it is actually not retrieved or is empty. | DB lacks recent daily bars, and normal analysis enters the `data_missing` result. |
+| `not_supported` | The current market, data source, or path does not support the field, which should not be misreported as an error. | Certain markets lack chip distributions or capital flows. |
+| `fallback` | The preferred source is unavailable, and a backup source or old path was used. | Portfolio price falls back from real-time quote to historical closing price. |
+| `stale` | Field exists, but time freshness is insufficient. | `price_stale` / `fx_stale` in portfolio valuations. |
+| `estimated` | Field is an estimated value and should not be treated as a complete fact. | Generating technical estimates after filling in today's bar with real-time prices intraday. |
+| `partial` | The data block is partially available and partially missing. | Market traffic lights `data_quality=partial` or tools returning `partial_cache`. |
+| `fetch_failed` | The current path confirms it attempted to fetch, but this specific fetch failed. | `fundamental_context.status == "failed"` maps to a fundamental block fetch failure. |
 
-## 现有状态映射
+## Existing Status Mappings
 
-当前仓库已有不少状态词。P0 只建立映射或不映射关系，避免后续把业务结果状态混入字段质量枚举。
+The repository already has quite a few status terms. P0 only establishes mapping or non-mapping relations, avoiding mixing business outcome statuses into field quality enums in the future.
 
-| 现有词或字段 | 当前位置 | 建议关系 | 说明 |
+| Existing Term or Field | Current Location | Suggested Relation | Explanation |
 | --- | --- | --- | --- |
-| `data_missing` | 普通分析缺历史数据结果 | 可映射到 `missing` | 这是核心输入缺失，不是业务成功状态。 |
-| `cache_hit` / `partial_cache` | Agent 历史数据工具 | `partial_cache` 可映射到 `partial` | `cache_hit` 是来源/缓存元数据，不是质量状态。 |
-| `source` / `data_source` / `realtime_source` | 数据源、告警、上下文快照 | 不映射 | 这些是来源元数据，应与字段质量状态并列保存。 |
-| `price_source=missing` | 持仓快照 | 可映射到 `missing` | 表示估值价格不可用。 |
-| `price_stale` / `fx_stale` | 持仓快照 | 可映射到 `stale` | 保留原字段作为业务元数据。 |
-| `triggered` / `skipped` / `degraded` / `failed` | 告警评估与记录 | 不映射 | 这是规则评估或记录结果，不是字段级质量状态。 |
-| `insufficient_data` / `completed` / `error` | 回测服务 | 不映射 | 这是回测执行状态；可在 pack 摘要中解释触发原因。 |
-| `sent` / `no_channel` / `partial_failed` / `all_failed` | 通知发送 | 不映射 | 这是通知投递结果，不能反推分析输入质量。 |
-| `data_quality=ok/partial/unavailable` | 大盘红绿灯 | `partial` 可映射，`unavailable` 视字段场景映射到 `missing` 或 `not_supported` | P0 不把大盘红绿灯纳入首版单股 pack。 |
-| `fetch_failed` | 数据质量细分 | P5 映射为 `fetch_failed` | 只在已有 artifact 明确失败时使用，不代表整次分析失败。 |
+| `data_missing` | Normal analysis missing history data results | Maps to `missing` | This is a core input missing, not a business success state. |
+| `cache_hit` / `partial_cache` | Agent historical data tool | `partial_cache` can map to `partial` | `cache_hit` is source/cache metadata, not a quality status. |
+| `source` / `data_source` / `realtime_source` | Data sources, alerts, context snapshots | Does not map | These are source metadata, which should be saved alongside field quality status. |
+| `price_source=missing` | Portfolio snapshot | Maps to `missing` | Indicates that the valuation price is unavailable. |
+| `price_stale` / `fx_stale` | Portfolio snapshot | Maps to `stale` | Keep the original fields as business metadata. |
+| `triggered` / `skipped` / `degraded` / `failed` | Alert evaluation and recording | Does not map | These are rule evaluation or recording outcomes, not field-level quality statuses. |
+| `insufficient_data` / `completed` / `error` | Backtest service | Does not map | This is backtest execution status; trigger reasons can be explained in the pack summary. |
+| `sent` / `no_channel` / `partial_failed` / `all_failed` | Notification sending | Does not map | This is the notification delivery result, which cannot infer analysis input quality. |
+| `data_quality=ok/partial/unavailable` | Market traffic lights | `partial` can be mapped; `unavailable` maps to `missing` or `not_supported` depending on field context | P0 does not include market traffic lights in the first-version single-stock pack. |
+| `fetch_failed` | Data quality subdivision | P5 maps to `fetch_failed` | Used only when an existing artifact explicitly failed, not representing the failure of the entire analysis. |
 
-## 七路径盘点
+## Seven Pipelines Assessment
 
-### 普通分析
+### Normal Analysis
 
-普通分析主链路在 `src/core/pipeline.py` 中组装输入：先读取 `storage.get_analysis_context()`，再按可用性补充实时行情、筹码、趋势分析、新闻、基本面和报告语言，最后交给 `src/analyzer.py` 渲染 prompt。当前重复点主要是实时字段同时存在于 `enhanced_context.realtime`、`realtime_quote_raw` 和报告 meta；命名上存在 `source`、`data_source`、`realtime_source` 等多种来源字段。
+The normal analysis main pipeline assembles inputs in `src/core/pipeline.py`: first reading `storage.get_analysis_context()`, then supplementing with real-time quotes, chip distribution, trend analysis, news, fundamentals, and report language according to availability, and finally handing it over to `src/analyzer.py` to render the prompt. The current overlap is mainly that real-time fields exist simultaneously in `enhanced_context.realtime`, `realtime_quote_raw`, and report metadata; in naming, there are various source fields like `source`, `data_source`, and `realtime_source`.
 
-首版 pack 可从普通分析路径抽取单股核心身份、行情、日线、技术、新闻、基本面和数据质量摘要；P0 不改变 `_enhance_context()`、`_build_context_snapshot()` 或 analyzer prompt。
+The first-version pack can extract single-stock core identity, quotes, daily bars, technical indicators, news, fundamentals, and data quality summaries from the normal analysis path; P0 does not change `_enhance_context()`, `_build_context_snapshot()`, or the analyzer prompt.
 
 ### Agent
 
-Agent 有三层需要分开记录的数据面。`src/core/pipeline.py` 的 Agent 路径会构造 `initial_context`，固定包含 `fundamental_context`，并在可用时加入 `trend_result`，最终作为 Agent 路径的 `context_snapshot` 持久化。`AgentExecutor._build_user_message()` 只适用于 `AGENT_ARCH=single`，首轮消息只显式注入 `realtime_quote`、`chip_distribution`、`news_context` 等已取上下文，不显式注入 `fundamental_context` 或 `trend_result`。`AgentOrchestrator._build_context()` 适用于 `AGENT_ARCH=multi`，可预注入 `realtime_quote`、`daily_history`、`chip_distribution`、`trend_result`、`news_context`，这些进入 `AgentContext` 的字段会作为 pre-fetched data 注入 stage agent 消息；但 orchestrator 不预注入 `fundamental_context`。`trend_result` 不是天然存在，取决于 caller 是否传入。
+The Agent has three layers of data planes that need to be recorded separately. The Agent path in `src/core/pipeline.py` constructs `initial_context`, which consistently contains `fundamental_context`, and adds `trend_result` when available, eventually persisting it as the `context_snapshot` of the Agent path. `AgentExecutor._build_user_message()` only applies to `AGENT_ARCH=single`, and the first-round message only explicitly injects retrieved contexts like `realtime_quote`, `chip_distribution`, and `news_context`, without explicitly injecting `fundamental_context` or `trend_result`. `AgentOrchestrator._build_context()` applies to `AGENT_ARCH=multi`, and can pre-inject `realtime_quote`, `daily_history`, `chip_distribution`, `trend_result`, and `news_context`, which enter the `AgentContext` fields and are injected as pre-fetched data into stage agent messages; however, the orchestrator does not pre-inject `fundamental_context`. `trend_result` does not naturally exist, depending on whether the caller passes it in.
 
-Agent 工具还会独立调用 `get_realtime_quote`、`get_daily_history`、`get_chip_distribution`、`get_analysis_context`、`get_stock_info` 等工具，容易与普通分析前置获取产生重复请求。当前 pack 生成只在 Agent 历史预取后复用 `storage.get_analysis_context()` 的日线可用性状态，不复用或暴露完整工具级 pack cache；P5 再决定是否做更深的数据质量评分与工具缓存复用。
+Agent tools will also independently call tools like `get_realtime_quote`, `get_daily_history`, `get_chip_distribution`, `get_analysis_context`, and `get_stock_info`, which easily causes duplicate requests with the pre-fetched normal analysis data. The current pack generation only reuses the daily bar availability status of `storage.get_analysis_context()` after the Agent history pre-fetch, without reusing or exposing the complete tool-level pack cache; P5 will decide whether to perform deeper data quality scoring and tool cache reuse.
 
-### 告警
+### Alerts
 
-告警链路在 `src/services/alert_worker.py` 中评估规则、记录触发历史并分发通知，具体字段语义见 [实时告警中心](alerts.md)。告警状态如 `triggered`、`skipped`、`degraded`、`failed` 是规则评估或记录状态，不能直接写入字段质量枚举。
+The alert pipeline evaluates rules, records trigger history, and distributes notifications in `src/services/alert_worker.py`. Specific field semantics are detailed in [Real-time Alert Center](alerts.md). Alert statuses like `triggered`, `skipped`, `degraded`, and `failed` are rule evaluation or recording statuses, and cannot be directly written into field quality enums.
 
-首版 pack 不把告警规则评估作为输入数据块；告警后续只消费 pack 的字段质量摘要，例如核心行情是否 fallback、是否 stale、是否 partial。
+The first-version pack does not include alert rule evaluation as input data blocks; alerts will subsequently only consume the field quality summary of the pack, such as whether core quotes fall back, are stale, or are partial.
 
-### 持仓
+### Portfolio
 
-持仓快照在 `src/services/portfolio_service.py` 中聚合账户、仓位、成本、价格、汇率和风险输入，API 输出结构在 `api/v1/schemas/portfolio.py`。当前已有 `price_source`、`price_provider`、`price_date`、`price_stale`、`price_available`、`fx_stale` 等字段。
+The portfolio snapshot aggregates accounts, positions, costs, prices, exchange rates, and risk inputs in `src/services/portfolio_service.py`, and the API output structure is in `api/v1/schemas/portfolio.py`. Fields like `price_source`, `price_provider`, `price_date`, `price_stale`, `price_available`, and `fx_stale` already exist.
 
-首版 pack 可记录“是否持仓、账户摘要、成本、数量、仓位、浮盈浮亏、价格/汇率 stale 摘要”，但不纳入交易流水、现金流水、公司行动或完整账户隐私数据。
+The first-version pack can record "holding status, account summary, cost, quantity, position size, unrealized PnL, and price/exchange rate stale summaries", but does not include transaction logs, cash flows, corporate actions, or complete account privacy data.
 
-### 回测
+### Backtesting
 
-回测服务在 `src/services/backtest_service.py` 和 `src/repositories/backtest_repo.py` 中消费历史分析记录与日线数据。现有 `parse_analysis_date_from_snapshot()` 依赖 `analysis_history.context_snapshot.enhanced_context.date` 解析分析日期。
+The backtest service consumes historical analysis records and daily K-line data in `src/services/backtest_service.py` and `src/repositories/backtest_repo.py`. The existing `parse_analysis_date_from_snapshot()` relies on `analysis_history.context_snapshot.enhanced_context.date` to parse the analysis date.
 
-P0 必须把 `enhanced_context.date` 标为兼容边界。后续 pack 可以新增更清晰的日期字段，但不能无迁移地删除或改名当前历史快照中的日期位置。
+P0 must mark `enhanced_context.date` as a compatibility boundary. Subsequent packs can add clearer date fields, but cannot delete or rename the date location in current historical snapshots without migration.
 
-### 历史
+### History
 
-历史详情在 `src/services/history_service.py`、`api/v1/endpoints/history.py`、`api/v1/schemas/history.py` 中返回 `raw_result`、`news_content`、`context_snapshot` 等字段。同步 analysis/status 响应也会在 `api/v1/endpoints/analysis.py` 中读取 `context_snapshot.enhanced_context`、`realtime_quote_raw` 和基本面 fallback。
+History details return fields like `raw_result`, `news_content`, and `context_snapshot` in `src/services/history_service.py`, `api/v1/endpoints/history.py`, and `api/v1/schemas/history.py`. Synchronous analysis/status responses also read `context_snapshot.enhanced_context`, `realtime_quote_raw`, and fundamental fallbacks in `api/v1/endpoints/analysis.py`.
 
-P0 只记录历史消费面。完整 pack 不应默认公开到历史详情或公共 API；后续 P4 如需展示，应优先暴露摘要、来源和降级说明。
+P0 only records the history consumption plane. The complete pack should not be made public to history details or public APIs by default; if P4 needs to display it subsequently, it should prioritize exposing summaries, sources, and degradation descriptions.
 
-### 通知
+### Notifications
 
-通知链路在 `src/notification.py` 中消费 `AnalysisResult`、dashboard、market snapshot、data_sources 等输出，并记录 `sent`、`no_channel`、`partial_failed`、`all_failed` 等投递状态；渠道配置与边界见 [通知能力基线](notifications.md)。
+The notification pipeline consumes outputs like `AnalysisResult`, dashboard, market snapshot, and data_sources in `src/notification.py`, and records delivery statuses like `sent`, `no_channel`, `partial_failed`, and `all_failed`; channel configurations and boundaries are detailed in [Notification Baseline](notifications.md).
 
-通知不是事实数据层，不能把投递失败误写成输入质量失败。后续只应在必要时消费 pack 摘要，例如“实时行情已降级”“基本面缺失”“新闻源不足”。
+Notifications are not the factual data layer, and delivery failures should not be mistakenly written as input quality failures. Subsequently, it should only consume pack summaries when necessary, such as "real-time quote degraded", "fundamentals missing", or "insufficient news sources".
 
-## 源码锚点
+## Source Anchors
 
-| 域 | 锚点 |
+| Domain | Anchor |
 | --- | --- |
-| 普通分析 | `src/core/pipeline.py`, `src/storage.py`, `src/analyzer.py` |
+| Normal Analysis | `src/core/pipeline.py`, `src/storage.py`, `src/analyzer.py` |
 | Agent | `src/agent/orchestrator.py`, `src/agent/executor.py`, `src/agent/tools/data_tools.py` |
-| 告警 | `src/services/alert_worker.py`, `docs/alerts.md` |
-| 持仓 | `src/services/portfolio_service.py`, `api/v1/schemas/portfolio.py` |
-| 回测 | `src/services/backtest_service.py`, `src/repositories/backtest_repo.py` |
-| 历史 | `src/services/history_service.py`, `api/v1/endpoints/history.py`, `api/v1/endpoints/analysis.py`, `api/v1/schemas/history.py` |
-| 通知 | `src/notification.py`, `docs/notifications.md` |
+| Alerts | `src/services/alert_worker.py`, `docs/alerts.md` |
+| Portfolio | `src/services/portfolio_service.py`, `api/v1/schemas/portfolio.py` |
+| Backtesting | `src/services/backtest_service.py`, `src/repositories/backtest_repo.py` |
+| History | `src/services/history_service.py`, `api/v1/endpoints/history.py`, `api/v1/endpoints/analysis.py`, `api/v1/schemas/history.py` |
+| Notifications | `src/notification.py`, `docs/notifications.md` |
 
-## 兼容与安全边界
+## Compatibility and Security Boundaries
 
-- `analysis_history.context_snapshot.enhanced_context.date` 是当前回测日期解析兼容点，P1/P2 不能在没有迁移的情况下破坏。
-- 完整 pack 不默认公开到历史、API、Web 或通知；P4/P5 只公开 `analysis_context_pack_overview` 低敏摘要、来源、fallback、stale、missing reason、block status count 和 `data_quality` 低敏评分。
-- pack、日志、历史快照和 API 响应不得记录 API key、token、cookie、完整 webhook URL、邮箱密码、私有环境变量或其他密钥。
-- `source`、`timestamp`、`fallback`、`stale`、`partial` 等质量元数据只用于解释输入限制，不用于阻断分析；除非现有核心路径本来就是 fail-fast。
-- #1386 的盘前 / 盘中 phase 感知是后续 `phase` / `data_quality` 字段的重要背景；P0 只记录关系，不接入 runtime。
+- `analysis_history.context_snapshot.enhanced_context.date` is the current compatibility point for backtest date parsing, which P1/P2 cannot break without migration.
+- The complete pack is not exposed to history, API, Web, or notifications by default; P4/P5 only exposes the low-sensitivity summary of `analysis_context_pack_overview`, source, fallback, stale, missing reason, block status count, and `data_quality` low-sensitivity scores.
+- Pack, logs, historical snapshots, and API responses must not record API keys, tokens, cookies, full webhook URLs, email passwords, private environment variables, or other credentials.
+- Quality metadata like `source`, `timestamp`, `fallback`, `stale`, and `partial` are only used to explain input limits, not to block analysis, unless the existing core path is already fail-fast.
+- Intraday / pre-market phase awareness in #1386 is an important background for subsequent `phase` / `data_quality` fields; P0 only records the relationship and does not integrate it with the runtime.

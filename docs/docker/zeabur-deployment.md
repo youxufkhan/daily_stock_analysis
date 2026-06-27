@@ -1,218 +1,217 @@
-# Zeabur 部署指南
+# Zeabur Deployment Guide
 
-本指南详细介绍如何在 Zeabur 上部署 A股自选股智能分析系统，包括 WebUI 和 Discord 机器人功能。
+This guide details how to deploy the Smart Analysis System for A-Share Selected Stocks on Zeabur, including the WebUI and Discord bot functions.
 
-## 目录
+## Table of Contents
 
-- [1. 部署前准备](#1-部署前准备)
-- [2. 在 Zeabur 上部署](#2-在-zeabur-上部署)
-- [3. 配置启动命令](#3-配置启动命令)
-- [4. Discord 机器人部署](#4-discord-机器人部署)
-- [5. 环境变量配置](#5-环境变量配置)
-- [6. 挂载配置](#6-挂载配置)
-- [7. 健康检查](#7-健康检查)
-- [8. 常见问题](#8-常见问题)
+- [1. Pre-deployment Preparation](#1-pre-deployment-preparation)
+- [2. Deploying on Zeabur](#2-deploying-on-zeabur)
+- [3. Configuring the Startup Command](#3-configuring-the-startup-command)
+- [4. Discord Bot Deployment](#4-discord-bot-deployment)
+- [5. Environment Variable Configuration](#5-environment-variable-configuration)
+- [6. Mount Configuration](#6-mount-configuration)
+- [7. Health Check](#7-health-check)
+- [8. FAQ](#8-faq)
 
-## 1. 部署前准备
+## 1. Pre-deployment Preparation
 
-### 1.1 必要条件
+### 1.1 Prerequisites
 
-- Zeabur 账号
-- GitHub 账号（用于连接仓库）
-- Discord 开发者账号（如需部署机器人）
-- 相关 API 密钥（如 Gemini API Key、搜索服务 API Key 等）
+- Zeabur account
+- GitHub account (for connecting the repository)
+- Discord Developer account (if deploying the bot)
+- Relevant API keys (e.g., Gemini API Key, search service API Key, etc.)
 
-### 1.2 仓库准备
+### 1.2 Repository Preparation
 
-确保你的仓库包含以下文件：
+Make sure your repository contains the following files:
 
-- `.github/workflows/docker-publish.yml`（已自动创建）
-- `docker/Dockerfile`（已存在）
-- 完整的项目代码
+- `.github/workflows/docker-publish.yml` (automatically created)
+- `docker/Dockerfile` (already exists)
+- Complete project code
 
-## 2. 在 Zeabur 上部署
+## 2. Deploying on Zeabur
 
-### 2.1 连接 GitHub 仓库
+### 2.1 Connecting the GitHub Repository
 
-1. 登录 Zeabur 控制台
-2. 点击「新建项目」
-3. 选择「从 GitHub 导入」
-4. 选择你的仓库和分支（推荐使用 `main` ）
-5. 点击「导入」
+1. Log in to the Zeabur console
+2. Click "Create Project" (or "New Project")
+3. Select "Import from GitHub"
+4. Select your repository and branch (recommending `main`)
+5. Click "Import"
 
-### 2.2 配置构建规则
+### 2.2 Configuring Build Rules
 
-Zeabur 会自动检测 `.github/workflows/docker-publish.yml` 文件，并使用 GitHub Actions 构建镜像。
+Zeabur will automatically detect the `.github/workflows/docker-publish.yml` file and build the image using GitHub Actions.
 
-如果没有自动检测到，可以手动配置：
+If it is not automatically detected, you can configure it manually:
 
-1. 在项目页面，点击「构建规则」
-2. 选择「Dockerfile」
-3. Dockerfile 路径填写：`docker/Dockerfile`
-4. 点击「保存」
+1. On the project page, click "Build Rules"
+2. Select "Dockerfile"
+3. Fill in the Dockerfile path: `docker/Dockerfile`
+4. Click "Save"
 
-### 2.3 启动服务
+### 2.3 Starting the Service
 
-1. 等待镜像构建完成
-2. 点击「启动服务」
-3. 服务启动后，你可以在「访问」标签页获取访问地址
+1. Wait for the image build to complete
+2. Click "Start Service"
+3. After the service starts, you can obtain the access address under the "Domain" (or "Access") tab
 
-### 2.4 前端构建与静态资源
+### 2.4 Frontend Build and Static Resources
 
-FastAPI 会自动托管 `static/` 目录下的前端资源。前端打包输出位置由
-`apps/dsa-web/vite.config.ts` 决定，默认输出到项目根目录 `static/`。
+FastAPI will automatically host the frontend resources under the `static/` directory. The frontend build output location is determined by `apps/dsa-web/vite.config.ts`, which defaults to the project root directory `static/`.
 
-Dockerfile 已采用多阶段构建，前端会在镜像构建时自动打包。
-如需覆盖默认静态资源，可在宿主机手动构建并挂载到容器内 `/app/static`。
+The Dockerfile uses multi-stage builds, so the frontend is automatically built during image construction.
+If you need to override default static resources, you can manually build them on the host and mount them to `/app/static` inside the container.
 
-### 2.5 资源配置建议
+### 2.5 Resource Configuration Suggestions
 
-Zeabur 服务建议从 `1G` 内存起步；`512M` 仅适合轻量 Web/API、单股、低并发场景，并建议设置 `MAX_WORKERS=1`。
+It is recommended to start Zeabur services with at least `1G` of memory; `512M` is only suitable for lightweight Web/API, single-stock, low-concurrency scenarios, and it is recommended to set `MAX_WORKERS=1` in that case.
 
-- 最低可尝试：`512M`，不要同时运行多个重型任务。
-- 推荐：`1G`，适合单服务常规分析。
-- 高负载：`2G+`，适合同时运行 Web/API 与定时分析、多股票、大盘复盘、新闻扩展、图片报告或 AlphaSift。
+- Minimum to try: `512M`, avoid running multiple heavy tasks simultaneously.
+- Recommended: `1G`, suitable for regular single-service analysis.
+- High load: `2G+`, suitable for running Web/API simultaneously with scheduled analysis, multi-stock analysis, market review, news expansion, image reports, or AlphaSift.
 
-如果只能使用 `512M`，请避免同时部署等价于 `server + analyzer` 的多服务组合，并关闭非必要的大盘复盘、新闻扩展和图片报告能力。
+If you can only use `512M`, please avoid deploying a multi-service combination equivalent to `server + analyzer` simultaneously, and turn off unnecessary features like market review, news expansion, and image report generation.
 
-## 3. 配置启动命令
+## 3. Configuring the Startup Command
 
-### 3.1 支持的启动模式
+### 3.1 Supported Startup Modes
 
-系统支持多种启动模式，你可以根据需要配置不同的启动命令：
+The system supports multiple startup modes. You can configure different startup commands based on your needs:
 
-| 模式 | 启动命令 | 描述 |
-|------|----------|------|
-| 定时任务模式（默认） | `python main.py --schedule` | 按计划执行股票分析 |
-| FastAPI 模式 | `python main.py --serve` | 启动 FastAPI 并执行分析 |
-| 仅 FastAPI 模式 | `python main.py --serve-only` | 仅启动 FastAPI，不执行分析 |
-| 仅大盘复盘 | `python main.py --market-review` | 仅执行大盘复盘分析 |
+| Mode | Startup Command | Description |
+|------|-----------------|-------------|
+| Scheduled Task Mode (Default) | `python main.py --schedule` | Performs stock analysis on schedule |
+| FastAPI Mode | `python main.py --serve` | Starts FastAPI and performs analysis |
+| FastAPI Only Mode | `python main.py --serve-only` | Starts FastAPI only, does not perform analysis |
+| Market Review Only | `python main.py --market-review` | Performs market review analysis only |
 
-### 3.2 配置启动命令
+### 3.2 Configuring the Startup Command
 
-1. 在 Zeabur 控制台，进入服务页面
-2. 点击「设置」
-3. 找到「启动命令」配置项
-4. 输入你需要的启动命令，例如：
-    - 启动 FastAPI：`python main.py --serve`
-    - 仅启动 FastAPI：`python main.py --serve-only --host 0.0.0.0 --port 8000`
-    - 启动定时任务：`python main.py --schedule`
-5. 点击「保存」
-6. 重启服务
+1. In the Zeabur console, enter the service page
+2. Click "Settings"
+3. Find the "Startup Command" configuration item
+4. Enter the required startup command, for example:
+    - Start FastAPI: `python main.py --serve`
+    - Start FastAPI only: `python main.py --serve-only --host 0.0.0.0 --port 8000`
+    - Start scheduled tasks: `python main.py --schedule`
+5. Click "Save"
+6. Restart the service
 
-## 4. Discord 机器人部署
+## 4. Discord Bot Deployment
 
-### 4.1 准备工作
+### 4.1 Preparation
 
-1. 创建 Discord 应用和机器人
-   - 访问 [Discord 开发者平台](https://discord.com/developers/applications)
-   - 点击「New Application」创建新应用
-   - 在「Bot」标签页，点击「Add Bot」创建机器人
-   - 复制机器人 Token
+1. Create a Discord application and bot
+   - Access the [Discord Developer Portal](https://discord.com/developers/applications)
+   - Click "New Application" to create a new application
+   - Under the "Bot" tab, click "Add Bot" to create the bot
+   - Copy the bot token
 
-2. 配置机器人权限
-   - 在「Bot」标签页，向下滚动到「Privileged Gateway Intents」
-   - 启用「Server Members Intent」和「Message Content Intent」
-   - 在「OAuth2」→「URL Generator」中，选择「bot」范围
-   - 选择所需权限（如「Send Messages」、「Read Messages/View Channels」等）
-   - 复制生成的邀请链接，将机器人添加到你的服务器
+2. Configure Bot Permissions
+   - Under the "Bot" tab, scroll down to "Privileged Gateway Intents"
+   - Enable "Server Members Intent" and "Message Content Intent"
+   - In "OAuth2" → "URL Generator", select the "bot" scope
+   - Select the required permissions (e.g., "Send Messages", "Read Messages/View Channels", etc.)
+   - Copy the generated invite link to add the bot to your server
 
-### 4.2 配置环境变量
+### 4.2 Configuring Environment Variables
 
-在 Zeabur 控制台的「环境变量」配置中，添加以下变量：
+In the "Environment Variables" configuration of the Zeabur console, add the following variables:
 
-| 变量名 | 说明 | 示例值 |
-|--------|------|--------|
-| `DISCORD_BOT_TOKEN` | Discord 机器人 Token | `MTAxMjM0NTY3ODkwMTEyMzQ1Ng.GhIjKl.MnOpQrStUvWxYz1234567890` |
-| `DISCORD_MAIN_CHANNEL_ID` | 主频道 ID | `123456789012345678` |
-| `DISCORD_WEBHOOK_URL` | Discord Webhook URL（可选） | `https://discord.com/api/webhooks/...` |
+| Variable Name | Description | Example Value |
+|---------------|-------------|---------------|
+| `DISCORD_BOT_TOKEN` | Discord Bot Token | `MTAxMjM0NTY3ODkwMTEyMzQ1Ng.GhIjKl.MnOpQrStUvWxYz1234567890` |
+| `DISCORD_MAIN_CHANNEL_ID` | Main Channel ID | `123456789012345678` |
+| `DISCORD_WEBHOOK_URL` | Discord Webhook URL (Optional) | `https://discord.com/api/webhooks/...` |
 
-### 4.3 启动机器人
+### 4.3 Starting the Bot
 
-机器人功能默认通过配置启用，无需特殊启动命令。确保你的配置文件中包含机器人相关配置，或通过环境变量设置。
+The bot functionality is enabled via configuration by default, with no special startup command needed. Ensure your configuration file contains bot-related configurations or set them via environment variables.
 
-## 5. 环境变量配置
+## 5. Environment Variable Configuration
 
-### 5.1 基本环境变量
+### 5.1 Basic Environment Variables
 
-| 变量名 | 说明 | 默认值 |
-|--------|------|--------|
-| `PYTHONUNBUFFERED` | 启用 Python 无缓冲输出 | `1` |
-| `LOG_DIR` | 日志目录 | `/app/logs` |
-| `DATABASE_PATH` | 数据库路径 | `/app/data/stock_analysis.db` |
+| Variable Name | Description | Default Value |
+|---------------|-------------|---------------|
+| `PYTHONUNBUFFERED` | Enable unbuffered Python output | `1` |
+| `LOG_DIR` | Log directory | `/app/logs` |
+| `DATABASE_PATH` | Database path | `/app/data/stock_analysis.db` |
 
-### 5.2 API 服务配置
+### 5.2 API Service Configuration
 
-| 变量名 | 说明 | 默认值 |
-|--------|------|--------|
-| `API_HOST` | API 服务监听地址 | `0.0.0.0` |
-| `API_PORT` | API 服务端口 | `8000` |
+| Variable Name | Description | Default Value |
+|---------------|-------------|---------------|
+| `API_HOST` | API service listening address | `0.0.0.0` |
+| `API_PORT` | API service port | `8000` |
 
-> 旧版 `WEBUI_HOST`/`WEBUI_PORT`/`WEBUI_ENABLED` 环境变量仍兼容，会自动转发到 API 服务。
+> The older environment variables `WEBUI_HOST`/`WEBUI_PORT`/`WEBUI_ENABLED` are still compatible and will automatically forward to the API service.
 
-### 5.3 分析相关配置
+### 5.3 Analysis Configuration
 
-| 变量名 | 说明 |
-|--------|------|
-| `ANSPIRE_API_KEYS` | Anspire Open API 密钥（大模型与搜索共用，推荐） |
-| `AIHUBMIX_KEY` | AIHubMix API 密钥（一 Key 多模型，推荐） |
-| `GEMINI_API_KEY` | Gemini API 密钥 |
-| `OPENAI_API_KEY` | OpenAI 兼容 API 密钥 |
-| `SERPAPI_API_KEYS` | SerpAPI 密钥（推荐） |
-| `TAVILY_API_KEYS` | Tavily API 密钥（用逗号分隔） |
-| `BOCHA_API_KEYS` | Bocha API 密钥（用逗号分隔） |
-| `BRAVE_API_KEYS` | Brave Search API 密钥（用逗号分隔） |
-| `MINIMAX_API_KEYS` | MiniMax API 密钥（用逗号分隔） |
-| `SEARXNG_BASE_URLS` | SearXNG 实例地址（逗号分隔，无配额兜底，需在 settings.yml 启用 format: json）；留空时默认自动发现公共实例 |
-| `SEARXNG_PUBLIC_INSTANCES_ENABLED` | 是否在 `SEARXNG_BASE_URLS` 为空时自动从 `searx.space` 获取公共实例（默认 `true`） |
+| Variable Name | Description |
+|---------------|-------------|
+| `ANSPIRE_API_KEYS` | Anspire Open API Key (shared for LLM and search, recommended) |
+| `AIHUBMIX_KEY` | AIHubMix API Key (one key for multiple models, recommended) |
+| `GEMINI_API_KEY` | Gemini API Key |
+| `OPENAI_API_KEY` | OpenAI compatible API Key |
+| `SERPAPI_API_KEYS` | SerpAPI Key (recommended) |
+| `TAVILY_API_KEYS` | Tavily API Keys (comma-separated) |
+| `BOCHA_API_KEYS` | Bocha API Keys (comma-separated) |
+| `BRAVE_API_KEYS` | Brave Search API Keys (comma-separated) |
+| `MINIMAX_API_KEYS` | MiniMax API Keys (comma-separated) |
+| `SEARXNG_BASE_URLS` | SearXNG instance addresses (comma-separated, no quota fallback, requires enabling format: json in settings.yml); leave empty to automatically discover public instances |
+| `SEARXNG_PUBLIC_INSTANCES_ENABLED` | Whether to automatically fetch public instances from `searx.space` when `SEARXNG_BASE_URLS` is empty (default `true`) |
 
-### 5.4 配置方法
+### 5.4 Configuration Method
 
-在 Zeabur 控制台：
+In the Zeabur console:
 
-1. 进入服务页面
-2. 点击「环境变量」
-3. 点击「添加环境变量」
-4. 输入变量名和值
-5. 点击「保存」
-6. 重启服务
+1. Enter the service page
+2. Click "Environment Variables"
+3. Click "Add Environment Variable"
+4. Enter the variable name and value
+5. Click "Save"
+6. Restart the service
 
-## 6. 挂载配置
+## 6. Mount Configuration
 
-### 6.1 支持的挂载目录
+### 6.1 Supported Mount Directories
 
-| 目录 | 说明 |
-|------|------|
-| `/app/data` | 数据库和数据文件 |
-| `/app/logs` | 日志文件 |
-| `/app/reports` | 分析报告 |
+| Directory | Description |
+|-----------|-------------|
+| `/app/data` | Database and data files |
+| `/app/logs` | Log files |
+| `/app/reports` | Analysis reports |
 
-### 6.2 配置挂载
+### 6.2 Configuring Mounts
 
-1. 在 Zeabur 控制台，进入服务页面
-2. 点击「存储」
-3. 点击「添加存储卷」
-4. 选择「持久化存储」
-5. 配置挂载路径：
-   - 存储卷路径：`/app/data`
-   - 容器内路径：`/app/data`
-6. 点击「保存」
-7. 对其他需要挂载的目录重复上述步骤
+1. In the Zeabur console, enter the service page
+2. Click "Storage"
+3. Click "Add Volumes" (or "Add Storage Volume")
+4. Select "Persistent Storage"
+5. Configure the mount path:
+   - Volume Path: `/app/data`
+   - Container Path: `/app/data`
+6. Click "Save"
+7. Repeat the above steps for other directories that need to be mounted
 
-### 6.3 注意事项
+### 6.3 Notes
 
-- 挂载后，数据会持久化保存，不会因容器重启而丢失
-- 建议至少挂载 `/app/data` 目录，以保存数据库
+- After mounting, the data will be persisted and will not be lost when the container restarts
+- It is highly recommended to mount at least the `/app/data` directory to preserve the database
 
-## 7. 健康检查
+## 7. Health Check
 
-系统内置了健康检查机制，默认检查：
+The system has a built-in health check mechanism, checking by default:
 
-- WebUI 模式：检查 `http://localhost:8000/health` 端点
-- FastAPI 模式：检查 `http://localhost:8000/api/health` 端点
-- 非服务模式：始终返回健康状态
+- WebUI Mode: Checks the `http://localhost:8000/health` endpoint
+- FastAPI Mode: Checks the `http://localhost:8000/api/health` endpoint
+- Non-service Mode: Always returns a healthy status
 
-健康检查配置如下：
+The health check configuration is as follows:
 
 ```dockerfile
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
@@ -220,129 +219,129 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     || python -c "import sys; sys.exit(0)"
 ```
 
-## 8. 常见问题
+## 8. FAQ
 
-### 8.1 API 服务无法访问
+### 8.1 API Service Inaccessible
 
-- 检查启动命令是否包含 `--serve` 或 `--serve-only` 参数
-- 检查「访问」标签页是否已配置域名
-- 检查防火墙设置
+- Check if the startup command contains the `--serve` or `--serve-only` parameter
+- Check if a domain has been configured under the "Access" tab
+- Check firewall settings
 
-### 8.2 机器人不响应
+### 8.2 Bot Does Not Respond
 
-- 检查 Discord 机器人 Token 是否正确
-- 检查机器人是否已添加到服务器
-- 检查机器人权限是否足够
-- 检查日志文件，查看是否有错误信息
+- Check if the Discord Bot Token is correct
+- Check if the bot has been added to the server
+- Check if the bot has sufficient permissions
+- Check the log files for error messages
 
-### 8.3 分析任务不执行
+### 8.3 Analysis Task Does Not Run
 
-- 检查定时任务配置是否正确
-- 检查 API 密钥是否有效
-- 检查日志文件，查看是否有错误信息
+- Check if the scheduled task configuration is correct
+- Check if the API keys are valid
+- Check the log files for error messages
 
-### 8.4 数据丢失
+### 8.4 Data Loss
 
-- 确保已挂载 `/app/data` 目录
-- 检查存储卷配置是否正确
+- Ensure that the `/app/data` directory is mounted
+- Check if the volume configuration is correct
 
-## 9. 高级配置
+## 9. Advanced Configuration
 
-### 9.1 多实例部署
+### 9.1 Multi-instance Deployment
 
-你可以在 Zeabur 上部署多个实例，用于不同的功能：
+You can deploy multiple instances on Zeabur for different features:
 
-1. 一个实例用于 API 服务（`python main.py --serve-only`）
-2. 一个实例用于定时任务（`python main.py --schedule`）
-3. 一个实例用于机器人（`python main.py --discord-bot`）
+1. One instance for the API service (`python main.py --serve-only`)
+2. One instance for scheduled tasks (`python main.py --schedule`)
+3. One instance for the bot (`python main.py --discord-bot`)
 
-确保它们共享同一个 `/app/data` 存储卷，以共享数据库。
+Ensure they share the same `/app/data` volume to share the database.
 
-### 9.2 自定义域名
+### 9.2 Custom Domains
 
-在 Zeabur 控制台的「访问」标签页，你可以：
+In the "Access" tab of the Zeabur console, you can:
 
-1. 使用自动生成的域名
-2. 绑定自定义域名
-3. 配置 HTTPS
+1. Use the automatically generated domain name
+2. Bind a custom domain
+3. Configure HTTPS
 
-## 10. 更新部署
+## 10. Update and Deployment
 
-### 10.1 自动更新
+### 10.1 Automatic Updates
 
-当你向仓库推送新代码时：
+When you push new code to the repository:
 
-1. GitHub Actions 会自动构建新镜像
-2. Zeabur 会检测到新镜像
-3. 你可以选择「自动部署」或手动触发部署
+1. GitHub Actions automatically builds the new image
+2. Zeabur detects the new image
+3. You can choose "Automatic Deployment" or trigger deployment manually
 
-### 10.2 手动更新
+### 10.2 Manual Updates
 
-1. 在 Zeabur 控制台，进入服务页面
-2. 点击「部署历史」
-3. 选择「重新部署」
-4. 或点击「更新镜像」
+1. In the Zeabur console, enter the service page
+2. Click "Deployment History"
+3. Select "Redeploy"
+4. Or click "Update Image"
 
-## 11. 监控和日志
+## 11. Monitoring and Logs
 
-### 11.1 查看日志
+### 11.1 Viewing Logs
 
-在 Zeabur 控制台，进入服务页面，点击「日志」标签页，可以查看实时日志和历史日志。
+In the Zeabur console, enter the service page, click the "Logs" tab to view real-time and historical logs.
 
-### 11.2 监控指标
+### 11.2 Monitoring Metrics
 
-Zeabur 提供了基础的监控指标：
+Zeabur provides basic monitoring metrics:
 
-- CPU 使用率
-- 内存使用率
-- 网络流量
-- 磁盘使用率
+- CPU usage
+- Memory usage
+- Network traffic
+- Disk usage
 
-在「监控」标签页查看详细指标。
+View detailed metrics in the "Monitoring" tab.
 
-## 12. 故障排查
+## 12. Troubleshooting
 
-### 12.1 查看详细日志
+### 12.1 Viewing Detailed Logs
 
 ```bash
-# 进入容器
-zeabur exec <服务名> bash
+# Enter container
+zeabur exec <service_name> bash
 
-# 查看日志文件
+# View log file
 cat /app/logs/stock_analysis_20260125.log
 ```
 
-### 12.2 检查配置
+### 12.2 Checking Configuration
 
 ```bash
-# 进入容器
-zeabur exec <服务名> bash
+# Enter container
+zeabur exec <service_name> bash
 
-# 检查环境变量
+# Check environment variables
 printenv | grep -i discord
 printenv | grep -i webui
 ```
 
-### 12.3 测试连接
+### 12.3 Testing Connection
 
 ```bash
-# 测试网络连接
-zeabur exec <服务名> curl -I https://api.discord.com
+# Test network connection
+zeabur exec <service_name> curl -I https://api.discord.com
 
-# 测试 API 连接
-zeabur exec <服务名> python -c "import requests; print(requests.get('https://api.discord.com').status_code)"
+# Test API connection
+zeabur exec <service_name> python -c "import requests; print(requests.get('https://api.discord.com').status_code)"
 ```
 
-## 13. 最佳实践
+## 13. Best Practices
 
-1. **使用持久化存储**：始终挂载 `/app/data` 目录，以保存数据库
-2. **配置合理的健康检查**：根据实际情况调整健康检查参数
-3. **使用环境变量管理敏感信息**：不要将 API 密钥硬编码到代码中
-4. **定期备份数据**：定期下载 `/app/data` 目录的内容进行备份
-5. **使用合适的启动模式**：根据需求选择合适的启动命令
-6. **监控服务状态**：定期检查服务状态和日志
-7. **按负载配置内存**：完整分析推荐 `1G` 起步；`512M` 低配环境设置 `MAX_WORKERS=1`，高负载场景使用 `2G+`
+1. **Use Persistent Storage**: Always mount the `/app/data` directory to save the database.
+2. **Configure Reasonable Health Checks**: Adjust health check parameters according to actual conditions.
+3. **Use Environment Variables for Sensitive Information**: Do not hardcode API keys into the code.
+4. **Back Up Data Regularly**: Regularly download the contents of the `/app/data` directory for backup.
+5. **Use the Correct Startup Mode**: Select the appropriate startup command based on your needs.
+6. **Monitor Service Status**: Check the service status and logs regularly.
+7. **Configure Memory Based on Load**: A memory starting point of `1G` is recommended for full analysis; set `MAX_WORKERS=1` in `512M` low-end environments, and use `2G+` for high-load scenarios.
 
-## 14. 联系方式
+## 14. Contact Information
 
-如有问题，欢迎联系项目维护者或在 GitHub Issues 中提问。
+If you have any questions, feel free to contact the project maintainers or ask questions in GitHub Issues.

@@ -1,126 +1,126 @@
-# 云服务器 Web 界面访问指南
+# Cloud Server Web UI Access Guide
 
-如果你已经把项目部署到云服务器，但不知道在浏览器里输入什么地址才能打开 Web 管理界面，这篇教程就是为你准备的。
+If you have deployed the project to a cloud server but don't know what address to enter in your browser to open the Web management interface, this tutorial is for you.
 
-> 其实就两步：让服务监听外网，再在浏览器里输入地址。
-
----
-
-## 目录
-
-- [方式一：直接部署（pip + python）](#方式一直接部署pip--python)
-- [方式二：Docker Compose](#方式二docker-compose)
-- [如何在浏览器里打开界面](#如何在浏览器里打开界面)
-- [如何确认 Docker 重建已生效](#如何确认-docker-重建已生效)
-- [访问不了？先检查这几项](#访问不了先检查这几项)
-- [可选：Nginx 反向代理（绑定域名 / 80 端口）](#可选nginx-反向代理绑定域名--80-端口)
-- [安全建议](#安全建议)
+> Actually, it only takes two steps: make the service listen to the public network, and then enter the address in the browser.
 
 ---
 
-## 方式一：直接部署（pip + python）
+## Table of Contents
 
-### 第一步：修改 .env 中的监听地址
+- [Method 1: Direct Deployment (pip + python)](#method-1-direct-deployment-pip--python)
+- [Method 2: Docker Compose](#method-2-docker-compose)
+- [How to Open the Interface in Your Browser](#how-to-open-the-interface-in-your-browser)
+- [How to Confirm That Docker Rebuild Has Taken Effect](#how-to-confirm-that-docker-rebuild-has-taken-effect)
+- [Can't Access? Check These First](#cant-access-check-these-first)
+- [Optional: Nginx Reverse Proxy (Binding Domain Name / Port 80)](#optional-nginx-reverse-proxy-binding-domain-name--port-80)
+- [Security Recommendations](#security-recommendations)
 
-用编辑器打开 `.env`（在项目根目录，即包含 `main.py` 的目录），找到这一行：
+---
+
+## Method 1: Direct Deployment (pip + python)
+
+### Step 1: Modify the listening address in .env
+
+Open `.env` (located in the project root directory, i.e., the directory containing `main.py`) with an editor and find this line:
 
 ```env
 WEBUI_HOST=127.0.0.1
 ```
 
-把 `127.0.0.1` 改成 `0.0.0.0`：
+Change `127.0.0.1` to `0.0.0.0`:
 
 ```env
 WEBUI_HOST=0.0.0.0
 ```
 
-> `127.0.0.1` 表示只有本机能访问，`0.0.0.0` 表示允许任何来源访问。云服务器必须改成 `0.0.0.0` 才能从外网打开界面。
+> `127.0.0.1` means only the local machine can access it, while `0.0.0.0` allows access from any source. You must change it to `0.0.0.0` on a cloud server to open the interface from the public network.
 
-> **注意**：当前 `python main.py` 启动逻辑会在 host 为默认 `0.0.0.0` 时读取 `.env` 里的 `WEBUI_HOST`；即使显式传入 `--host 0.0.0.0`，如果 `.env` 里仍是 `WEBUI_HOST=127.0.0.1`，最终也可能只监听本机。云服务器请务必先把 `.env` 改成 `WEBUI_HOST=0.0.0.0`。
+> **Note**: The current `python main.py` startup logic will read `WEBUI_HOST` from `.env` when host defaults to `0.0.0.0`; even if you explicitly pass `--host 0.0.0.0`, if `.env` still has `WEBUI_HOST=127.0.0.1`, it might end up listening only to the local machine. Please make sure to change `.env` to `WEBUI_HOST=0.0.0.0` first on a cloud server.
 
-### 第二步：启动服务
+### Step 2: Start the service
 
-在项目根目录执行：
+Run the following in the project root directory:
 
 ```bash
-# 只启动 Web 界面（不自动执行分析）
+# Only start the Web UI (do not run analysis automatically)
 python main.py --webui-only
 
-# 或者：启动 Web 界面（启动时执行一次分析；需每日定时分析请加 --schedule 或设 SCHEDULE_ENABLED=true）
+# Or: Start the Web UI (run analysis once on startup; if daily scheduled analysis is needed, add --schedule or set SCHEDULE_ENABLED=true)
 python main.py --webui
 ```
 
-启动成功后，终端会输出类似：
+After starting successfully, the terminal will output something like:
 
 ```
-FastAPI 服务已启动: http://0.0.0.0:8000
+FastAPI service started: http://0.0.0.0:8000
 ```
 
-如果你想让服务在退出终端后继续运行，可以用 `nohup`：
+If you want the service to continue running after exiting the terminal, you can use `nohup`:
 
 ```bash
 nohup python main.py --webui-only > /dev/null 2>&1 &
 ```
 
-> 日志文件会由程序自动写入 `logs/` 目录，用 `tail -f logs/stock_analysis_*.log` 查看。
+> Log files will be automatically written to the `logs/` directory by the program, and you can view them with `tail -f logs/stock_analysis_*.log`.
 
-### 修改端口（可选）
+### Modify the port (optional)
 
-默认端口是 8000。如果想改用其他端口，在 `.env` 里设置：
+The default port is 8000. If you want to use a different port, set it in `.env`:
 
 ```env
 WEBUI_PORT=8888
 ```
 
-然后重启服务。
+Then restart the service.
 
 ---
 
-## 方式二：Docker Compose
+## Method 2: Docker Compose
 
-### 第一步：确认已有 .env 配置
+### Step 1: Confirm the existing .env configuration
 
-项目的 `docker/docker-compose.yml` 在容器内部已经自动设置了 `WEBUI_HOST=0.0.0.0`，你不需要在 `.env` 里再改监听地址，Docker 会自动处理。
+The project's `docker/docker-compose.yml` automatically sets `WEBUI_HOST=0.0.0.0` inside the container. You don't need to change the listening address in `.env`; Docker will handle it automatically.
 
-Docker Compose 中的 `env_file: ../.env` 只会把 `.env` 作为**启动环境变量**注入容器，不会在容器内创建 `/app/.env`，也不会让 WebUI 保存配置时回写宿主机 `.env`。新版 WebUI 会在活跃 `.env` 文件缺少某些键时展示启动注入的同名环境变量作为兜底，因此页面上能看到 Docker 启动时注入的配置；但“导出 `.env`”仍只导出当前活跃配置文件内容。
+`env_file: ../.env` in Docker Compose only injects `.env` as **startup environment variables** into the container; it does not create `/app/.env` inside the container, nor does it write back to the host `.env` when the WebUI saves configurations. The new version of WebUI will display startup-injected environment variables of the same name as a fallback when the active `.env` file is missing certain keys, so you can see the configuration injected during Docker startup on the page. However, "Export `.env`" still only exports the contents of the current active configuration file.
 
-如果希望 WebUI 中保存的配置在容器删除、重建或升级后继续保留，请把活跃配置文件放到已挂载的数据卷中，例如在 Compose 的 `environment` 中增加：
+If you want the configurations saved in the WebUI to persist after container deletion, rebuild, or upgrade, please place the active configuration file in a mounted data volume. For example, add the following to the `environment` section of the Compose file:
 
 ```yaml
 - ENV_FILE=/app/data/runtime.env
 ```
 
-同时保留 `../data:/app/data` 挂载。注意：如果启动时的 `../.env`、`docker run -e` 或 Compose `environment:` 里还保留同名旧值，容器重启后这些启动环境变量仍可能覆盖运行时文件中的保存值；要让 WebUI 保存值接管，请同步更新或移除启动环境中的同名配置。
+Meanwhile, keep the `../data:/app/data` volume mount. Note: If the startup `../.env`, `docker run -e`, or Compose `environment:` still retains the old value of the same name, these startup environment variables may still overwrite the values saved in the runtime file after the container restarts. To let the values saved in the WebUI take over, please update or remove the configuration of the same name in the startup environment in sync.
 
-### 第二步：启动服务
+### Step 2: Start the service
 
-在项目根目录执行：
+Run the following in the project root directory:
 
 ```bash
-# 同时启动定时分析 + Web 界面（推荐）
+# Start both scheduled analysis and the Web UI (recommended)
 docker-compose -f ./docker/docker-compose.yml up -d
 
-# 或者只启动 Web 界面服务
+# Or only start the Web UI service
 docker-compose -f ./docker/docker-compose.yml up -d server
 ```
 
-启动后查看状态：
+After starting, check the status:
 
 ```bash
 docker-compose -f ./docker/docker-compose.yml ps
 ```
 
-看到 `server` 服务状态为 `running` 就说明 Web 界面已经在运行了。
+If you see the state of the `server` service is `running`, it means the Web UI is already running.
 
-### 修改端口（可选）
+### Modify the port (optional)
 
-默认端口是 8000。如果想改用其他端口，在 `.env` 里设置：
+The default port is 8000. If you want to use a different port, set it in `.env`:
 
 ```env
 API_PORT=8888
 ```
 
-然后重新启动容器：
+Then restart the container:
 
 ```bash
 docker-compose -f ./docker/docker-compose.yml down
@@ -129,64 +129,64 @@ docker-compose -f ./docker/docker-compose.yml up -d
 
 ---
 
-## 如何在浏览器里打开界面
+## How to Open the Interface in Your Browser
 
-服务启动后，在浏览器地址栏输入：
+After the service is started, enter the following in your browser's address bar:
 
 ```
-http://你的服务器公网IP:8000
+http://your_server_public_ip:8000
 ```
 
-例如，如果你的服务器 IP 是 `1.2.3.4`，就输入：
+For example, if your server's IP is `1.2.3.4`, enter:
 
 ```
 http://1.2.3.4:8000
 ```
 
-如果你的域名已经解析到这台服务器，也可以直接用域名访问：
+If your domain name has already been resolved to this server, you can also access it directly using the domain name:
 
 ```
 http://your-domain.com:8000
 ```
 
-> **在哪里查公网 IP？** 登录你的云服务器控制台（阿里云/腾讯云/AWS 等），在实例列表里可以看到「公网 IP」或「弹性 IP」。
+> **Where to check the public IP?** Log in to your cloud server console (Alibaba Cloud / Tencent Cloud / AWS, etc.), and you can find the "Public IP" or "Elastic IP" in the instance list.
 
 ---
 
-## 如何确认 Docker 重建已生效
+## How to Confirm That Docker Rebuild Has Taken Effect
 
-先区分两件事：
+First, distinguish between two things:
 
-1. **Docker 镜像发布版本**：看你部署时使用的镜像 tag，例如 `ghcr.io/zhulinsen/daily_stock_analysis:v3.12.0`。仓库的 Docker 发布由 `.github/workflows/docker-publish.yml` 按 `v*.*.*` Git tag 触发，所以 Docker 版本应以镜像 tag / GitHub Releases 为准。
-2. **当前页面加载的前端构建**：看 WebUI “系统设置”页里的版本信息卡片，用来确认浏览器拿到的静态资源是否已经更新。
+1. **Docker image release version**: Look at the image tag you used during deployment, e.g., `ghcr.io/zhulinsen/daily_stock_analysis:v3.12.0`. The repository's Docker release is triggered by `.github/workflows/docker-publish.yml` based on the `v*.*.*` Git tag, so the Docker version should be based on the image tag / GitHub Releases.
+2. **The frontend build currently loaded on the page**: Look at the version info card on the "System Settings" page of the WebUI to confirm if the static resources obtained by the browser have been updated.
 
-也就是说，**“系统设置”里的版本信息更适合判断前端是否重建成功，不等同于 Docker 镜像发布版本**。
+In other words, **the version info in "System Settings" is more suitable for determining whether the frontend has been successfully rebuilt, and is not equivalent to the Docker image release version.**
 
-WebUI 现在会在“系统设置”页展示只读的“版本信息”卡片，包含：
+The WebUI now displays a read-only "Version Info" card on the "System Settings" page, containing:
 
-- `WebUI 版本`
-- `构建标识`
-- `构建时间`
+- `WebUI Version`
+- `Build Identifier`
+- `Build Time`
 
-如果 `apps/dsa-web/package.json` 里的版本号仍是占位值 `0.0.0`，页面会自动回退展示本次前端构建生成的 `构建标识`，避免你误把占位版本当成真实发布版本。
+If the version number in `apps/dsa-web/package.json` is still the placeholder value `0.0.0`, the page will automatically fallback to display the `Build Identifier` generated by this frontend build, preventing you from mistaking the placeholder version for a real release version.
 
-当你重新执行 `docker-compose -f ./docker/docker-compose.yml up -d --build`，或者单独重新执行前端 `npm run build` 后，可以刷新浏览器并进入“系统设置”，优先确认“构建时间”是否已经变化；若变化，通常就说明当前加载的静态资源已经切换到最新构建。
+When you re-run `docker-compose -f ./docker/docker-compose.yml up -d --build`, or run the frontend `npm run build` separately, you can refresh the browser and go to "System Settings" to check if the "Build Time" has changed first. If it has, it usually means the currently loaded static resources have switched to the latest build.
 
-如果你想确认“我现在到底部署的是哪个正式版本”，优先用下面这些方式：
+If you want to confirm "which official version I am deploying right now", prefer using the following ways:
 
 ```yaml
-# 方式 1：看 docker-compose / 部署脚本里的 image tag
+# Method 1: Check the image tag in docker-compose / deployment script
 image: ghcr.io/zhulinsen/daily_stock_analysis:v3.12.0
 ```
 
 ```bash
-# 方式 2：回看你的拉取命令
+# Method 2: Look back at your pull command
 docker pull ghcr.io/zhulinsen/daily_stock_analysis:v3.12.0
 ```
 
-如果你一直使用 `latest`，建议改成显式版本 tag；否则很难仅凭容器内页面信息判断自己是否已经重复更新到同一版本。
+If you have been using `latest`, it is recommended to change it to an explicit version tag; otherwise, it is difficult to determine whether you have repeatedly updated to the same version based solely on the page info inside the container.
 
-在确认本地前端打包链路时，建议执行以下命令作为最小验证闭环：
+When confirming the local frontend packaging workflow, it is recommended to run the following commands as a minimal validation loop:
 
 ```bash
 cd apps/dsa-web
@@ -195,60 +195,60 @@ npm run lint
 npm run build
 ```
 
-其中 `build` 成功后，`static` 下生成的 `index.html`/JS/CSS 资源会包含本次构建时间与构建版本信息；刷新后在“版本信息”卡片中应能见到变化。
+Once `build` succeeds, the `index.html`/JS/CSS resources generated under `static` will contain the build time and build version info for this build. You should see the changes in the "Version Info" card after refreshing.
 
 ---
 
-## 访问不了？先检查这几项
+## Can't Access? Check These First
 
-### 1. 安全组 / 防火墙没有放行端口
+### 1. Port is not allowed in security groups / firewall
 
-这是最常见的原因。云服务器默认只开放 22（SSH）端口，需要手动放行 8000（或你改的端口）。
+This is the most common reason. Cloud servers block all ports by default except port 22 (SSH), so you need to manually allow port 8000 (or the port you modified).
 
-**操作方法**（以阿里云为例）：
-1. 登录阿里云控制台 → 云服务器 ECS → 找到你的实例
-2. 点击「安全组」→「配置规则」→「添加安全组规则」
-3. 方向选「入方向」，端口范围填 `8000/8000`，授权对象填 `0.0.0.0/0`，点击「确定」
+**How to operate** (taking Alibaba Cloud as an example):
+1. Log in to the Alibaba Cloud Console -> Elastic Compute Service (ECS) -> find your instance.
+2. Click "Security Groups" -> "Configure Rules" -> "Add Rule".
+3. Choose "Inbound" direction, fill in `8000/8000` for the port range, and fill in `0.0.0.0/0` for the authorization object, then click "Save" (or "Determine").
 
-腾讯云、AWS 等云厂商操作类似，找到「安全组」或「防火墙规则」，新增一条允许 TCP 8000 端口的入站规则即可。
+The process is similar for Tencent Cloud, AWS, and other cloud providers. Find the "Security Groups" or "Firewall Rules" and add an inbound rule allowing TCP port 8000.
 
-### 2. 服务器系统防火墙拦截了
+### 2. Blocked by server system firewall
 
-如果你的系统开启了 `ufw` 或 `firewalld`，也需要放行端口：
+If your system has `ufw` or `firewalld` enabled, you also need to allow the port:
 
 ```bash
-# Ubuntu / Debian（ufw）
+# Ubuntu / Debian (ufw)
 sudo ufw allow 8000
 
-# CentOS / RHEL（firewalld）
+# CentOS / RHEL (firewalld)
 sudo firewall-cmd --permanent --add-port=8000/tcp
 sudo firewall-cmd --reload
 ```
 
-### 3. 直接部署时 .env 里的 WEBUI_HOST 没改
+### 3. WEBUI_HOST in .env was not changed for direct deployment
 
-这是第二常见原因。`.env` 里默认是 `WEBUI_HOST=127.0.0.1`，这样服务只监听本机，外网根本连不上。
+This is the second most common reason. By default, `.env` has `WEBUI_HOST=127.0.0.1`, which makes the service only listen to the local machine, making it inaccessible from the outside.
 
-改法：打开 `.env`，把 `WEBUI_HOST=127.0.0.1` 改成 `WEBUI_HOST=0.0.0.0`，然后重启服务。
+Fix: Open `.env`, change `WEBUI_HOST=127.0.0.1` to `WEBUI_HOST=0.0.0.0`, and restart the service.
 
-> Docker 方式不需要改这个，可以跳过。
+> You can skip this for Docker deployment.
 
-### 4. 端口号对不上
+### 4. Port mismatch
 
-检查访问地址里的端口是否和 `.env` / 启动命令里设置的端口一致。
+Check if the port in the access address is consistent with the port set in `.env` / startup command.
 
-- 直接部署：默认 8000，可通过 `WEBUI_PORT=xxxx` 修改
-- Docker：默认 8000，可通过 `API_PORT=xxxx` 修改
+- Direct deployment: Default 8000, can be modified via `WEBUI_PORT=xxxx`
+- Docker: Default 8000, can be modified via `API_PORT=xxxx`
 
-### 5. 页面能打开，但 UI 元素异常变大 / 布局错乱
+### 5. Page opens, but UI elements are abnormally large / layout is messed up
 
-**症状**：浏览器能访问到 8000 端口，页面有内容，但文字、按钮、卡片尺寸异常大，没有正常布局与配色。
+**Symptom**: The browser can access port 8000 and the page has content, but the text, buttons, and card sizes are abnormally large, and there is no normal layout or color scheme.
 
-**根因**：`static/index.html` 存在但 CSS/JS 资源缺失（`static/assets/` 为空或不存在），浏览器加载了 HTML 框架但无法拿到样式与脚本，退化为裸 HTML 渲染。
+**Root cause**: `static/index.html` exists but CSS/JS resources are missing (`static/assets/` is empty or does not exist). The browser loads the HTML structure but cannot fetch the styles and scripts, falling back to raw HTML rendering.
 
-可先用浏览器开发者工具（F12 → Network 标签页）检查是否有 `/assets/index-*.js`、`/assets/index-*.css` 的 **404** 错误。若有，按以下方式修复：
+You can first check if there are **404** errors for `/assets/index-*.js` or `/assets/index-*.css` using the browser developer tools (F12 -> Network tab). If so, fix it as follows:
 
-**Docker 用户**：
+**Docker Users**:
 
 ```bash
 docker-compose -f ./docker/docker-compose.yml down
@@ -256,9 +256,9 @@ docker-compose -f ./docker/docker-compose.yml build --no-cache
 docker-compose -f ./docker/docker-compose.yml up -d
 ```
 
-重建完成后，用 `Ctrl+Shift+R` 强制刷新浏览器缓存，再访问页面。
+After the rebuild is complete, force refresh the browser cache with `Ctrl+Shift+R`, and then access the page again.
 
-**直接部署用户**：先确保已安装 Node.js 18+（推荐 20+），然后手动构建前端：
+**Direct Deployment Users**: Ensure that Node.js 18+ (20+ recommended) is installed first, and then build the frontend manually:
 
 ```bash
 cd apps/dsa-web
@@ -270,11 +270,11 @@ python main.py --webui-only
 
 ---
 
-## 可选：Nginx 反向代理（绑定域名 / 80 端口）
+## Optional: Nginx Reverse Proxy (Binding Domain Name / Port 80)
 
-如果你有域名，或者不想在地址里带 `:8000`，可以用 Nginx 做反向代理，把 80/443 端口流量转发给后端服务。
+If you have a domain name, or don't want to include `:8000` in the address, you can use Nginx as a reverse proxy to forward traffic from ports 80/443 to the backend service.
 
-### 安装 Nginx
+### Install Nginx
 
 ```bash
 # Ubuntu / Debian
@@ -284,9 +284,9 @@ sudo apt update && sudo apt install -y nginx
 sudo yum install -y nginx
 ```
 
-### 配置文件示例
+### Configuration File Example
 
-新建文件 `/etc/nginx/conf.d/stock-analyzer.conf`，内容如下（把 `your-domain.com` 改成你的域名或 IP）：
+Create a new file `/etc/nginx/conf.d/stock-analyzer.conf` with the following content (change `your-domain.com` to your domain or IP):
 
 ```nginx
 server {
@@ -300,7 +300,7 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # 支持 WebSocket（Agent 对话页面需要）
+        # Support WebSocket (required for Agent chat page)
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -308,35 +308,35 @@ server {
 }
 ```
 
-### 启用配置并重启 Nginx
+### Enable Configuration and Restart Nginx
 
 ```bash
-sudo nginx -t            # 检查配置有没有语法错误
+sudo nginx -t            # Check if the configuration has syntax errors
 sudo systemctl reload nginx
 ```
 
-配置成功后，直接用 `http://your-domain.com` 访问即可，不需要带端口号。
+After a successful configuration, you can access the page directly using `http://your-domain.com` without specifying a port number.
 
-> **使用 Nginx 后的注意事项**：
-> - 如果你开启了 Web 登录认证（`ADMIN_AUTH_ENABLED=true`），建议在 `.env` 中把 `TRUST_X_FORWARDED_FOR=true` 一并打开，否则系统可能无法正确识别真实 IP。该选项适用于**单层可信反向代理**（Nginx → App）部署；如果使用多级代理或 CDN（CDN → Nginx → App），登录限流的 key 可能退化为边缘代理 IP 而非真实客户端 IP，需根据实际拓扑评估。
-> - 如需 HTTPS，可以用 [Certbot](https://certbot.eff.org/) 自动申请免费的 Let's Encrypt 证书。
+> **Notes after using Nginx**:
+> - If you enable Web login authentication (`ADMIN_AUTH_ENABLED=true`), it is recommended to also enable `TRUST_X_FORWARDED_FOR=true` in `.env`, otherwise the system might not correctly identify the real IP. This option is suitable for **single-layer trusted reverse proxy** (Nginx -> App) deployment; if using multi-stage proxy or CDN (CDN -> Nginx -> App), the login rate-limiting key might fallback to the edge proxy IP instead of the real client IP, which needs to be evaluated based on the actual topology.
+> - For HTTPS, you can use [Certbot](https://certbot.eff.org/) to automatically apply for a free Let's Encrypt certificate.
 
 ---
 
-## 安全建议
+## Security Recommendations
 
-把 Web 界面暴露到公网之前，强烈建议开启登录密码保护：
+Before exposing the Web interface to the public network, it is highly recommended to enable login password protection:
 
-在 `.env` 中设置：
+Set the following in `.env`:
 
 ```env
 ADMIN_AUTH_ENABLED=true
 ```
 
-重启服务后，第一次访问网页时会要求设置初始密码。设置完成后，每次打开设置页面都需要输入密码，可以防止 API Key 等敏感配置被他人看到。
+After restarting the service, you will be prompted to set an initial password upon your first visit to the webpage. Once configured, you will need to enter the password every time you open the settings page, which prevents others from seeing sensitive configurations such as API Keys.
 
-> 如果忘了密码，可以在服务器上执行：`python -m src.auth reset_password`
+> If you forget the password, you can run the following on the server: `python -m src.auth reset_password`
 
 ---
 
-遇到其他问题？欢迎 [提交 Issue](https://github.com/ZhuLinsen/daily_stock_analysis/issues)。
+Encountered other issues? Feel free to [Submit an Issue](https://github.com/ZhuLinsen/daily_stock_analysis/issues).

@@ -1,122 +1,122 @@
-# 飞书通知配置指南
+# Feishu Notification Configuration Guide
 
-本文只解决两类常见诉求：
+This document resolves only two common needs:
 
-1. 把分析结果推送到飞书群
-2. 避免把飞书应用模式、App Bot 主动推送和群机器人 Webhook 模式混用
+1. Pushing analysis results to a Feishu group
+2. Avoiding mixing up the Feishu App mode, App Bot active push, and Group Bot Webhook mode
 
-## 先分清两种模式
+## Distinguish Between the Two Modes First
 
-### 模式一：群机器人 Webhook 推送
+### Mode 1: Group Bot Webhook Push
 
-适用场景：
-- 你只想把分析报告推送到飞书群
-- 不需要处理飞书消息回调
-- 不需要 Stream Bot
+Applicable scenarios:
+- You only want to push analysis reports to a Feishu group
+- No need to handle Feishu message callbacks
+- No need for Stream Bot
 
-这也是本项目最推荐、最容易落地的飞书通知方式。
+This is also the most recommended and easiest way to implement Feishu notifications in this project.
 
-需要配置的变量：
+Variables that need to be configured:
 
 ```env
 FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
-# 按需填写
+# Fill in as needed
 FEISHU_WEBHOOK_SECRET=your_sign_secret
-FEISHU_WEBHOOK_KEYWORD=股票日报
+FEISHU_WEBHOOK_KEYWORD=Stock Daily
 ```
 
-### 模式二：飞书应用 / App Bot / Stream Bot / 云文档
+### Mode 2: Feishu App / App Bot / Stream Bot / Cloud Docs
 
-适用场景：
-- 你要用飞书 App Bot 主动向指定群或用户推送通知
-- 你要做飞书应用机器人交互
-- 你要启用 Stream 模式
-- 你要用飞书云文档能力
+Applicable scenarios:
+- You want to use the Feishu App Bot to actively push notifications to specified groups or users
+- You want to implement interactive Feishu app bots
+- You want to enable Stream mode
+- You want to use Feishu Cloud Document capabilities
 
-相关变量：
+Related variables:
 
 ```env
 FEISHU_APP_ID=cli_xxx
 FEISHU_APP_SECRET=xxx
-# App Bot 主动推送时必填
+# Required for App Bot active push
 FEISHU_CHAT_ID=oc_xxx
-# 私聊时设置 open_id；群聊默认 chat_id
+# Set open_id for private chat; default chat_id for group chat
 FEISHU_RECEIVE_ID_TYPE=chat_id
-# 事件订阅 / Stream Bot 时才开启
+# Enabled only for event subscription / Stream Bot
 FEISHU_STREAM_ENABLED=true
 ```
 
-注意：
-- `FEISHU_APP_ID` / `FEISHU_APP_SECRET` 不会直接开启群 Webhook 推送
-- 简单群通知优先配置 `FEISHU_WEBHOOK_URL`
-- 不用 Webhook 时，App Bot 主动推送必须同时配置 `FEISHU_APP_ID`、`FEISHU_APP_SECRET` 和 `FEISHU_CHAT_ID`
-- `FEISHU_STREAM_ENABLED` 只代表事件订阅 / Stream Bot，不参与主动通知是否配置完成的判断
-- 如果你做的是应用机器人 / Stream Bot，可直接看文末保留的原流程截图参考
-- App Bot 发送路径复用 `requirements.txt` 中已有的 `lark-oapi>=1.0.0`，标准安装使用 `pip install -r requirements.txt`；参考 [Feishu message create OpenAPI](https://open.feishu.cn/document/server-docs/im-v1/message/create)、[lark-oapi PyPI](https://pypi.org/project/lark-oapi/) 和 [SDK repo](https://github.com/larksuite/oapi-sdk-python)
+Note:
+- `FEISHU_APP_ID` / `FEISHU_APP_SECRET` will not directly enable Group Webhook pushing
+- For simple group notifications, prioritize configuring `FEISHU_WEBHOOK_URL`
+- When not using Webhook, App Bot active push must have `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, and `FEISHU_CHAT_ID` configured at the same time
+- `FEISHU_STREAM_ENABLED` only represents event subscription / Stream Bot, and is not involved in determining whether active notification configuration is complete
+- If you are building an App Bot / Stream Bot, you can refer directly to the original workflow screenshots retained at the end of the text
+- The App Bot sending path reuses the existing `lark-oapi>=1.0.0` in `requirements.txt`. Standard installation uses `pip install -r requirements.txt`; reference: [Feishu message create OpenAPI](https://open.feishu.cn/document/server-docs/im-v1/message/create), [lark-oapi PyPI](https://pypi.org/project/lark-oapi/), and [SDK repo](https://github.com/larksuite/oapi-sdk-python)
 
-## Webhook 推送的正确配置步骤
+## Correct Configuration Steps for Webhook Push
 
-### 1. 在飞书群里创建自定义机器人
+### 1. Create a Custom Bot in the Feishu Group
 
-路径通常是：
-- 群聊
-- 群设置
-- 群机器人
-- 添加机器人
-- 自定义机器人
+The path is usually:
+- Group Chat
+- Group Settings
+- Group Bots
+- Add Bot
+- Custom Bot
 
-完成后复制机器人提供的 Webhook URL。
+Once completed, copy the Webhook URL provided by the bot.
 
-示例：
+Example:
 
 ```env
 FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
-### 2. 查看机器人安全设置
+### 2. Check Bot Security Settings
 
-飞书群机器人常见有三种安全限制：
+Feishu group bots usually have three types of security restrictions:
 
-1. 不加任何安全设置
-2. 开启“关键词”
-3. 开启“签名校验”
+1. No security settings added
+2. "Keyword" enabled
+3. "Signature Verification" enabled
 
-如果你的机器人开启了额外安全项，项目侧也必须同步配置，否则请求会被飞书拒绝。
+If your bot has extra security items enabled, they must also be configured on the project side, otherwise the request will be rejected by Feishu.
 
-#### 开启了关键词
+#### Keyword Enabled
 
-把飞书里配置的同一个关键词写到：
+Write the same keyword configured in Feishu to:
 
 ```env
-FEISHU_WEBHOOK_KEYWORD=股票日报
+FEISHU_WEBHOOK_KEYWORD=Stock Daily
 ```
 
-项目会自动在每条飞书消息前补上这个关键词，你不需要手工改报告模板。
+The project will automatically prepend this keyword to each Feishu message, so you do not need to manually modify the report templates.
 
-#### 开启了签名校验
+#### Signature Verification Enabled
 
-把飞书里显示的 secret 写到：
+Write the secret displayed in Feishu to:
 
 ```env
 FEISHU_WEBHOOK_SECRET=your_sign_secret
 ```
 
-项目会自动按飞书要求为每条消息补 `timestamp` 和 `sign`。
+The project will automatically add `timestamp` and `sign` to each message as required by Feishu.
 
-### 3. 启动并验证
+### 3. Start and Verify
 
-只要配置了 `FEISHU_WEBHOOK_URL`，通知发送就会走 Webhook 通道。
+As long as `FEISHU_WEBHOOK_URL` is configured, notification delivery will go through the Webhook channel.
 
-如果你还同时填了：
+If you also filled in:
 
 ```env
 FEISHU_APP_ID=...
 FEISHU_APP_SECRET=...
 ```
 
-也不会影响 Webhook 推送；但它们本身不能替代 `FEISHU_WEBHOOK_URL`。
+It will not affect the Webhook push; but they cannot replace `FEISHU_WEBHOOK_URL` by themselves.
 
-如果未配置 Webhook，也可以用 App Bot 主动推送：
+If Webhook is not configured, you can also use App Bot active push:
 
 ```env
 FEISHU_APP_ID=cli_xxx
@@ -125,13 +125,13 @@ FEISHU_CHAT_ID=oc_xxx
 FEISHU_RECEIVE_ID_TYPE=chat_id
 ```
 
-此时 `FEISHU_STREAM_ENABLED` 不需要开启；它只用于事件订阅 / Stream Bot。
+At this time, `FEISHU_STREAM_ENABLED` does not need to be enabled; it is only used for event subscription / Stream Bot.
 
-### 4. 在飞书自动化里配置 Webhook 触发器
+### 4. Configure Webhook Trigger in Feishu Automation
 
-如果你在飞书自动化流程里消费本项目推送的卡片消息，请按下面配置：
+If you consume the card messages pushed by this project in the Feishu automation workflow, please configure as follows:
 
-1. 在创建 Webhook 触发器时，**参数** 填写下面 JSON（`content` 可按需保留占位符）：
+1. When creating a Webhook trigger, fill in the following JSON for the **Parameters** (`content` can retain placeholders as needed):
 
 ```json
 {
@@ -150,110 +150,110 @@ FEISHU_RECEIVE_ID_TYPE=chat_id
     "header": {
       "title": {
         "tag": "plain_text",
-        "content": "A股智能分析报告"
+        "content": "A-Share Intelligent Analysis Report"
       }
     }
   }
 }
 ```
 
-2. 在 **操作/消息内容** 部分，不要手填纯文本；点击加号选择 **Webhook 触发**，并映射到：
+2. In the **Action/Message Content** section, do not manually enter plain text; click the plus sign, select **Webhook Trigger**, and map to:
 
 `card.elements[0].text.content`
 
 ![img_11.png](img_11.png)
 
-## 最常见的失败原因
+## Most Common Failure Reasons
 
-### 1. 只填了 `FEISHU_APP_ID` / `FEISHU_APP_SECRET`
+### 1. Only `FEISHU_APP_ID` / `FEISHU_APP_SECRET` filled in
 
-现象：
-- 你觉得“飞书已经配好了”
-- 实际完全收不到群通知
+Symptoms:
+- You feel that "Feishu is already configured"
+- In reality, group notifications are not received at all
 
-原因：
-- 这两个变量只是应用凭据；主动推送还需要 `FEISHU_CHAT_ID`，群 Webhook 推送则需要 `FEISHU_WEBHOOK_URL`
+Reason:
+- These two variables are only application credentials; active push also requires `FEISHU_CHAT_ID`, and group Webhook push requires `FEISHU_WEBHOOK_URL`
 
-正确做法：
-- 简单群推送：补 `FEISHU_WEBHOOK_URL`
-- App Bot 主动推送：补 `FEISHU_CHAT_ID`，并确认应用有发消息权限且机器人在目标群中
+Correct approach:
+- Simple group push: Add `FEISHU_WEBHOOK_URL`
+- App Bot active push: Add `FEISHU_CHAT_ID`, and confirm the app has message sending permissions and the bot is in the target group
 
-### 2. 飞书机器人开启了关键词，但本地没配 `FEISHU_WEBHOOK_KEYWORD`
+### 2. Feishu bot has keyword enabled, but local `FEISHU_WEBHOOK_KEYWORD` is not configured
 
-现象：
-- 其他 App 能发
-- 本项目发不进去，或者飞书直接返回校验失败
+Symptoms:
+- Other apps can send successfully
+- This project cannot send, or Feishu directly returns verification failure
 
-正确做法：
-- 把飞书机器人安全设置中的关键词原样填到 `FEISHU_WEBHOOK_KEYWORD`
+Correct approach:
+- Fill in the keyword from the Feishu bot security settings exactly into `FEISHU_WEBHOOK_KEYWORD`
 
-### 3. 飞书机器人开启了签名校验，但本地没配 `FEISHU_WEBHOOK_SECRET`
+### 3. Feishu bot has signature verification enabled, but local `FEISHU_WEBHOOK_SECRET` is not configured
 
-现象：
-- Webhook URL 看起来没问题
-- 但飞书返回签名相关错误
+Symptoms:
+- Webhook URL looks fine
+- But Feishu returns signature-related errors
 
-正确做法：
-- 把机器人 secret 填到 `FEISHU_WEBHOOK_SECRET`
+Correct approach:
+- Fill in the bot secret into `FEISHU_WEBHOOK_SECRET`
 
-### 4. 机器人没在目标群里，或者没有发言权限
+### 4. The bot is not in the target group, or lacks message-sending permissions
 
-检查：
-- 机器人是否真的被添加到了目标群
-- 群管理员是否限制了机器人发消息
+Check:
+- Whether the bot has actually been added to the target group
+- Whether the group administrator has restricted the bot from sending messages
 
-### 5. 飞书侧配置了 IP 白名单
+### 5. IP whitelist is configured on the Feishu side
 
-如果你在云服务器、Docker、GitHub Actions 上跑，出口 IP 可能和本地不同。
+If you run on a cloud server, Docker, or GitHub Actions, the outbound IP may differ from your local IP.
 
-检查：
-- 飞书机器人是否启用了 IP 白名单
-- 当前运行环境出口 IP 是否在白名单里
+Check:
+- Whether the Feishu bot has IP whitelisting enabled
+- Whether the outbound IP of the current running environment is in the whitelist
 
-## 建议的最小可用配置
+## Recommended Minimum Usable Configuration
 
-### 无额外安全限制
+### No Extra Security Restrictions
 
 ```env
 FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
 ```
 
-### 开启关键词
+### Keyword Enabled
 
 ```env
 FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
-FEISHU_WEBHOOK_KEYWORD=股票日报
+FEISHU_WEBHOOK_KEYWORD=Stock Daily
 ```
 
-### 开启签名校验
-
-```env
-FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
-FEISHU_WEBHOOK_SECRET=your_sign_secret
-```
-
-### 同时开启关键词和签名
+### Signature Verification Enabled
 
 ```env
 FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
 FEISHU_WEBHOOK_SECRET=your_sign_secret
-FEISHU_WEBHOOK_KEYWORD=股票日报
 ```
 
-## 排查顺序建议
+### Both Keyword and Signature Enabled
 
-1. 先确认你要的是“群 Webhook 推送”还是“应用 / Stream Bot”
-2. 只做简单群推送时，先保证 `FEISHU_WEBHOOK_URL` 已配置
-3. 不用 Webhook 而走 App Bot 主动推送时，确认 `FEISHU_APP_ID` / `FEISHU_APP_SECRET` / `FEISHU_CHAT_ID` 三项齐全
-4. 回到飞书机器人安全设置，确认是否启用了关键词或签名
-5. 若启用了，就补齐 `FEISHU_WEBHOOK_KEYWORD` / `FEISHU_WEBHOOK_SECRET`
-6. 最后再检查机器人是否在群里、是否有权限、是否命中 IP 白名单
+```env
+FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/your_hook_token
+FEISHU_WEBHOOK_SECRET=your_sign_secret
+FEISHU_WEBHOOK_KEYWORD=Stock Daily
+```
 
-## 附：应用 / Stream Bot 原流程截图参考
+## Recommended Troubleshooting Sequence
 
-如果你不是单纯做群 Webhook 推送，而是要继续配置飞书应用、长连接机器人或云文档，可以参考下面这组原截图。
+1. First confirm whether you need "Group Webhook Push" or "App / Stream Bot"
+2. For simple group push, first make sure `FEISHU_WEBHOOK_URL` is configured
+3. When using App Bot active push instead of Webhook, confirm that all three items `FEISHU_APP_ID` / `FEISHU_APP_SECRET` / `FEISHU_CHAT_ID` are complete
+4. Go back to Feishu bot security settings, and check if keywords or signatures are enabled
+5. If enabled, fill in `FEISHU_WEBHOOK_KEYWORD` / `FEISHU_WEBHOOK_SECRET`
+6. Finally, check if the bot is in the group, has permissions, and doesn't hit the IP whitelist
 
-### 1. 创建应用
+## Appendix: App / Stream Bot Original Workflow Screenshots Reference
+
+If you are not simply performing group Webhook push, but instead need to continue configuring Feishu apps, long connection bots, or cloud documents, you can refer to the following set of original screenshots.
+
+### 1. Create Application
 
 https://open.feishu.cn/document/develop-an-echo-bot/introduction
 
@@ -261,18 +261,18 @@ https://open.feishu.cn/document/develop-an-echo-bot/introduction
 
 ![img_8.png](img_8.png)
 
-### 2. 获取密钥
+### 2. Obtain Credentials
 
 ![img_7.png](img_7.png)
 
-### 3. 发布应用
+### 3. Publish Application
 
 ![img_5.png](img_5.png)
 
-### 4. 在飞书中打开应用
+### 4. Open Application in Feishu
 
 ![img_9.png](img_9.png)
 
-### 5. 消息交互
+### 5. Message Interaction
 
 ![img_10.png](img_10.png)
