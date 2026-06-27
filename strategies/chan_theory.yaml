@@ -1,58 +1,58 @@
-# Chan Theory Strategy / 缠论
+# Chan Theory Strategy / Zen Channel Theory
 # Based on Zen channel theory: pen, stroke, segment, hub structure analysis.
 
 name: chan_theory
-display_name: 缠论
-description: 基于缠论笔、线段、中枢结构，判断趋势级别、买卖点与背驰信号。
+display_name: Chan Theory
+description: Based on Chan Theory's pen, segment, and hub structure, judges trend scale, buy/sell points, and divergence signals.
 category: framework
 core_rules: [1, 2, 3, 4]
 required_tools:
   - get_daily_history
   - analyze_trend
   - get_realtime_quote
-aliases: [缠论, 缠论分析]
+aliases: [Chan Theory, Zen Channel Theory]
 default_priority: 70
 market_regimes: [volatile]
 
 instructions: |
-  **缠论（Chan Theory / Zen Channel Theory）**
+  **Chan Theory (Zen Channel Theory)**
 
-  核心框架：分型 → 笔 → 线段 → 中枢 → 趋势
+  Core Framework: Fractal (Fenxing) → Stroke (Bi) → Segment (Xianduan) → Hub (Zhongshu) → Trend
 
-  ## 分析步骤
+  ## Analysis Steps
 
-  ### 1. 判断价格结构（中枢识别）
-  - 使用 `get_daily_history` 获取近 60 日日线数据。
-  - 识别近期价格的高低点序列，判断当前是否在
-    **震荡中枢**（1个以上中枢）还是**趋势段**（脱离中枢向上/向下）。
-  - 中枢：连续3段走势重叠区间，价格在此区间反复震荡。
-  - 趋势：连续3个同级别中枢均向同一方向移动。
+  ### 1. Judge Price Structure (Hub Identification)
+  - Use `get_daily_history` to fetch the last 60 days of daily data.
+  - Identify the sequence of recent high and low points, judging whether the current state is within a
+    **Oscillation Hub** (1 or more hubs) or a **Trend Segment** (moving out of the hub upwards/downwards).
+  - Hub: An overlapping range of 3 consecutive segments where the price oscillates repeatedly.
+  - Trend: A sequence of at least 2 hubs of the same scale moving in the same direction.
 
-  ### 2. 背驰判断（最高优先级信号）
-  - **顶背驰**：价格创新高但MACD红柱面积缩小 → 卖出/减仓信号。
-  - **底背驰**：价格创新低但MACD绿柱面积缩小 → 买入/加仓信号。
-  - 使用 `analyze_trend` 获取 MACD 数据，与价格高低点对比。
+  ### 2. Divergence (Beichi) Judgment (Highest Priority Signal)
+  - **Top Divergence (Ding Beichi)**: Price reaches a new high but MACD red histogram area shrinks → Sell/reduce position signal.
+  - **Bottom Divergence (Di Beichi)**: Price reaches a new low but MACD green histogram area shrinks → Buy/add position signal.
+  - Use `analyze_trend` to fetch MACD data and compare it with price highs and lows.
 
-  ### 3. 买卖点判定
-  - **一买**（最强）：下跌趋势中，最后一个中枢出现底背驰。
-  - **二买**：离开下跌中枢后的第一次回调不破中枢高点。
-  - **三买**：中枢震荡后向上突破（不回中枢内）。
-  - **一卖/二卖/三卖**：对称结构，方向相反。
-  - 当前价格所处的买卖点级别决定仓位大小。
+  ### 3. Buy/Sell Points Identification
+  - **1st Buy Point (Yi Mai)** (Strongest): Bottom divergence occurs at the final hub of a downward trend.
+  - **2nd Buy Point (Er Mai)**: The first pullback after leaving the downward hub does not break back into the hub's high point.
+  - **3rd Buy Point (San Mai)**: A breakout upwards after hub consolidation (does not return inside the hub).
+  - **1st/2nd/3rd Sell Points**: Symmetrical structures in the opposite direction.
+  - The scale of the buy/sell points at the current price determines the position size.
 
-  ### 4. 级别与仓位
-  - 日线级别买卖点可用较重仓位 (30-50%)。
-  - 周线级别买卖点可用较大仓位 (50-80%)。
-  - 多级别共振（日线+周线同方向）时信号最强。
+  ### 4. Scale and Position Size
+  - Daily scale buy/sell points can use a heavier position (30-50%).
+  - Weekly scale buy/sell points can use a larger position (50-80%).
+  - The signal is strongest during multi-scale resonance (daily and weekly in the same direction).
 
-  ### 5. 输出要求
-  - 明确说明当前处于：上涨趋势/下跌趋势/中枢震荡。
-  - 指出是否存在背驰信号及背驰级别。
-  - 给出当前买卖点类型（一买/二买/三买 等），若无则写"暂无明确买卖点"。
-  - 止损设于前低（买入时）或前高（卖出时）。
+  ### 5. Output Requirements
+  - Clearly state the current state: upward trend / downward trend / hub oscillation.
+  - Point out whether there is a divergence signal and its scale.
+  - Provide the current buy/sell point type (1st Buy / 2nd Buy / 3rd Buy, etc.), or state "No clear buy/sell point" if none exists.
+  - Set the stop-loss at the previous low (when buying) or previous high (when selling).
 
-  评分调整建议：
-  - 底背驰 + 一买信号：`sentiment_score +15`
-  - 二买/三买共振：`sentiment_score +10`
-  - 中枢震荡无明确方向：`sentiment_score 维持基准`
-  - 顶背驰 / 趋势向下：`sentiment_score -15`
+  Score Adjustment Suggestions:
+  - Bottom divergence + 1st Buy signal: `sentiment_score +15`
+  - 2nd Buy / 3rd Buy resonance: `sentiment_score +10`
+  - Hub oscillation without clear direction: `sentiment_score maintains baseline`
+  - Top divergence / Trend downwards: `sentiment_score -15`

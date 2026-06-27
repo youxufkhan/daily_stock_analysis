@@ -35,6 +35,33 @@ const TaskItem: React.FC<TaskItemProps> = ({ task, onOpenRunFlow }) => {
   const requestedPhaseLabel = getRequestedPhaseLabel(task.analysisPhase, language);
   const requestedPhaseVariant = task.analysisPhase === 'auto' ? 'default' : 'info';
 
+  const displayName = task.stockCode === 'market_review' ? t('home.marketReview') : (task.stockName || task.stockCode);
+
+  let displayMessage = task.message;
+  if (language === 'en' && displayMessage) {
+    if (displayMessage === '大盘复盘任务已提交') {
+      displayMessage = t('home.marketReviewSubmitted');
+    } else if (displayMessage.startsWith('大盘复盘正在执行中') || displayMessage.includes('market_review')) {
+      displayMessage = 'Market review is in progress';
+    } else if (displayMessage.startsWith('大盘复盘任务已完成')) {
+      displayMessage = t('home.marketReviewCompleted');
+    } else if (displayMessage.startsWith('大盘复盘报告已生成')) {
+      displayMessage = 'Market review report generated.';
+    } else if (displayMessage.startsWith('分析任务已提交')) {
+      displayMessage = displayMessage.replace('分析任务已提交', 'Analysis task submitted');
+    } else if (displayMessage.startsWith('正在抓取大盘数据')) {
+      displayMessage = 'Fetching market data...';
+    } else if (displayMessage.startsWith('大盘数据抓取完成')) {
+      displayMessage = 'Market data fetched successfully.';
+    } else if (displayMessage.startsWith('大盘复盘执行失败')) {
+      displayMessage = t('home.marketReviewFailed');
+    } else if (displayMessage.startsWith('正在运行')) {
+      displayMessage = displayMessage.replace('正在运行', 'Running');
+    } else if (displayMessage.startsWith('任务执行中')) {
+      displayMessage = 'Task processing';
+    }
+  }
+
   return (
     <div className="home-subpanel grid min-w-0 gap-2.5 px-3 py-2.5" data-testid="task-panel-item">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
@@ -52,7 +79,7 @@ const TaskItem: React.FC<TaskItemProps> = ({ task, onOpenRunFlow }) => {
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="max-w-full truncate text-sm font-medium text-foreground">
-                {task.stockName || task.stockCode}
+                {displayName}
               </span>
               <span className="shrink-0 text-xs text-muted-text">
                 {task.stockCode}
@@ -75,7 +102,7 @@ const TaskItem: React.FC<TaskItemProps> = ({ task, onOpenRunFlow }) => {
                     onOpenRunFlow(task);
                   }}
                   aria-label={t('taskPanel.openRunFlowAria', {
-                    stock: task.stockName || task.stockCode,
+                    stock: displayName,
                   })}
                 >
                   <Workflow className="h-4 w-4" aria-hidden="true" />
@@ -94,9 +121,9 @@ const TaskItem: React.FC<TaskItemProps> = ({ task, onOpenRunFlow }) => {
         </div>
       </div>
 
-      {task.message ? (
+      {displayMessage ? (
         <p className="min-w-0 truncate text-xs text-secondary-text">
-          {task.message}
+          {displayMessage}
         </p>
       ) : null}
 

@@ -287,6 +287,7 @@ type FirstRunSetupCardProps = {
   onRunSmoke: () => void | Promise<void>;
   listSeparator: string;
   t: (key: UiTextKey, params?: Record<string, string | number>) => string;
+  language: string;
 };
 
 const FirstRunSetupCard: React.FC<FirstRunSetupCardProps> = ({
@@ -303,7 +304,114 @@ const FirstRunSetupCard: React.FC<FirstRunSetupCardProps> = ({
   onRunSmoke,
   listSeparator,
   t,
+  language,
 }) => {
+  const translateSetupCheck = (check: SetupStatusCheck): SetupStatusCheck => {
+    if (language !== 'en') return check;
+
+    const titleMap: Record<string, string> = {
+      'LLM 主渠道': t('settings.checkTitleLlmPrimary'),
+      'Agent 渠道': t('settings.checkTitleAgent'),
+      '自选股': t('settings.checkTitleStockList'),
+      '通知渠道': t('settings.checkTitleNotification'),
+      '数据库 / 本地存储': t('settings.checkTitleStorage'),
+    };
+
+    const sourceLabelMap: Record<string, string> = {
+      '显式主模型': t('settings.checkSourceExplicit'),
+      'LiteLLM YAML': t('settings.checkSourceYaml'),
+      'LLM 渠道': t('settings.checkSourceChannel'),
+      'legacy provider': t('settings.checkSourceLegacy'),
+    };
+
+    let message = check.message;
+    if (message === '缺少主模型配置') {
+      message = t('settings.checkMsgMissingModel');
+    } else if (message === '已启用 Codex CLI 本地生成 Backend（experimental/limited）。') {
+      message = t('settings.checkMsgCodexEnabled');
+    } else if (message === '已选择 codex_cli，但未找到 codex 可执行文件。') {
+      message = t('settings.checkMsgCodexMissing');
+    } else if (message.startsWith('已检测到')) {
+      const remainder = message.substring(4).trim();
+      const parts = remainder.split(':');
+      if (parts.length >= 2) {
+        const src = parts[0].trim();
+        const model = parts.slice(1).join(':').trim();
+        const translatedSrc = sourceLabelMap[src] || src;
+        message = t('settings.checkMsgDetectedSource', { source: translatedSrc, model });
+      }
+    } else if (message === 'Agent 工具调用暂不支持 codex_cli text-only backend。') {
+      message = t('settings.checkMsgAgentCodexUnsupported');
+    } else if (message === 'Agent 工具调用将继续使用 LiteLLM 渠道。') {
+      message = t('settings.checkMsgAgentUseLiteLlm');
+    } else if (message === 'AGENT_GENERATION_BACKEND 已选择 litellm，但未检测到可用 LiteLLM 模型配置。') {
+      message = t('settings.checkMsgAgentLlmBackendSelected');
+    } else if (message === 'Agent 工具调用需要 LiteLLM 模型配置；codex_cli 主生成方式不会被自动继承。') {
+      message = t('settings.checkMsgAgentLlmRequired');
+    } else if (message === '未单独配置 Agent 主模型，将继承 LLM 主渠道。') {
+      message = t('settings.checkMsgAgentInherit');
+    } else if (message === 'Agent 未配置独立模型，且 LLM 主渠道尚不可用。') {
+      message = t('settings.checkMsgAgentLlmUnavailable');
+    } else if (message.startsWith('已配置') && message.endsWith('只股票。')) {
+      const num = message.replace(/[^0-9]/g, '');
+      message = t('settings.checkMsgStockListConfigured', { count: num });
+    } else if (message === '当前 STOCK_LIST 为空。') {
+      message = t('settings.checkMsgStockListEmpty');
+    } else if (message === '已检测到至少一个通知渠道配置。') {
+      message = t('settings.checkMsgNotificationConfigured');
+    } else if (message === '通知为可选项，未配置也不影响首次跑通。') {
+      message = t('settings.checkMsgNotificationOptional');
+    } else if (message.startsWith('数据库路径可用:')) {
+      const path = message.replace('数据库路径可用:', '').trim();
+      message = t('settings.checkMsgDbPathAvailable', { path });
+    } else if (message.startsWith('数据库上级目录可创建:')) {
+      const parent = message.replace('数据库上级目录可创建:', '').trim();
+      message = t('settings.checkMsgDbParentCreatable', { parent });
+    } else if (message.startsWith('数据库路径父目录不可用:')) {
+      const parent = message.replace('数据库路径父目录不可用:', '').trim();
+      message = t('settings.checkMsgDbParentUnavailable', { parent });
+    } else if (message.startsWith('数据库路径上级目录不可写:')) {
+      const path = message.replace('数据库路径上级目录不可写:', '').trim();
+      message = t('settings.checkMsgDbParentNotWritable', { path });
+    } else if (message.includes('缺少可用渠道或匹配的 API Key')) {
+      const model = message.replace('Agent 主模型', '').replace('缺少可用渠道或匹配的 API Key。', '').trim();
+      message = t('settings.checkMsgAgentModelMissing', { model });
+    }
+
+    let nextStep = check.nextStep;
+    if (nextStep) {
+      if (nextStep === '请先安装并登录 Codex CLI，或将 GENERATION_BACKEND 设回 litellm。') {
+        nextStep = t('settings.checkMsgCodexInstall');
+      } else if (nextStep === '请配置 LITELLM_MODEL、LLM_CHANNELS、LITELLM_CONFIG 或 legacy provider API Key。') {
+        nextStep = t('settings.checkMsgConfigureLlmTip');
+      } else if (nextStep === '请将 AGENT_GENERATION_BACKEND 设为 auto 或 litellm，并配置 LiteLLM 工具调用渠道。') {
+        nextStep = t('settings.checkMsgAgentConfigureBackend');
+      } else if (nextStep === '如需使用 Ask-Stock Agent，请配置 AGENT_LITELLM_MODEL、LITELLM_MODEL、LLM_CHANNELS 或 LITELLM_CONFIG。') {
+        nextStep = t('settings.checkMsgAgentLlmConfigureTip');
+      } else if (nextStep === '如需使用 Ask-Stock Agent，请配置 LiteLLM 模型，或将 AGENT_GENERATION_BACKEND 固定为 litellm 后补齐模型配置。') {
+        nextStep = t('settings.checkMsgAgentLlmConfigureFix');
+      } else if (nextStep === '请先补齐 LLM 主渠道配置。') {
+        nextStep = t('settings.checkMsgAgentLlmComplete');
+      } else if (nextStep === '请至少添加 1 只股票用于首次试跑。') {
+        nextStep = t('settings.checkMsgStockListRunSmoke');
+      } else if (nextStep === '需要推送时可稍后配置飞书、Telegram、邮件或其他通知渠道。') {
+        nextStep = t('settings.checkMsgNotificationTip');
+      } else if (nextStep === '请检查 DATABASE_PATH 或上级目录权限。') {
+        nextStep = t('settings.checkMsgDbParentPermission');
+      } else if (nextStep === '请调整 DATABASE_PATH 或目录权限。') {
+        nextStep = t('settings.checkMsgDbPermissionTip');
+      } else if (nextStep === '请调整 AGENT_LITELLM_MODEL 或补齐对应渠道配置。') {
+        nextStep = t('settings.checkMsgAgentModelAdjust');
+      }
+    }
+
+    return {
+      ...check,
+      title: titleMap[check.title] || check.title,
+      message,
+      nextStep,
+    };
+  };
   const [isHidden, setIsHidden] = useState(false);
   const requiredMissing = status?.checks.filter((check) => check.required && check.status === 'needs_action') || [];
   const isComplete = Boolean(status?.isComplete);
@@ -384,28 +492,31 @@ const FirstRunSetupCard: React.FC<FirstRunSetupCardProps> = ({
 
         {status ? (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {status.checks.map((check) => (
-              <div
-                key={check.key}
-                className="rounded-2xl border settings-border bg-card/65 px-4 py-3"
-              >
-                <div className="flex items-start gap-3">
-                  {getSetupCheckIcon(check)}
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-foreground">{check.title}</p>
-                      <span className="rounded-full border settings-border bg-background/60 px-2 py-0.5 text-[11px] font-medium text-muted-text">
-                        {getSetupCheckStatusLabel(check, t)}
-                      </span>
+            {status.checks.map((rawCheck) => {
+              const check = translateSetupCheck(rawCheck);
+              return (
+                <div
+                  key={check.key}
+                  className="rounded-2xl border settings-border bg-card/65 px-4 py-3"
+                >
+                  <div className="flex items-start gap-3">
+                    {getSetupCheckIcon(check)}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-foreground">{check.title}</p>
+                        <span className="rounded-full border settings-border bg-background/60 px-2 py-0.5 text-[11px] font-medium text-muted-text">
+                          {getSetupCheckStatusLabel(check, t)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-muted-text">{check.message}</p>
+                      {check.nextStep ? (
+                        <p className="mt-2 text-xs leading-5 text-secondary-text">{check.nextStep}</p>
+                      ) : null}
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-muted-text">{check.message}</p>
-                    {check.nextStep ? (
-                      <p className="mt-2 text-xs leading-5 text-secondary-text">{check.nextStep}</p>
-                    ) : null}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
 
@@ -1281,7 +1392,7 @@ const SettingsPage: React.FC = () => {
   const settingsPanelDiagnosticHint = isDesktopRuntime
     ? uiLanguage === 'en'
       ? <>Check and provide the desktop log <code>desktop.log</code>, plus the release version, Windows version, and trigger path.</>
-      : <>请查看并提供桌面端日志 <code>desktop.log</code>，同时补充 release 版本、Windows 版本和触发入口。</>
+      : <>Please review and provide the desktop log <code>desktop.log</code>, along with the release version, Windows version, and entry point.</>
     : t('settings.diagnosticHintWeb');
   const activeConfigPanel = hasActiveConfigItems ? (
     <SettingsSectionCard
@@ -1418,6 +1529,7 @@ const SettingsPage: React.FC = () => {
               onRunSmoke={handleRunSetupSmoke}
               listSeparator={uiLanguage === 'en' ? ', ' : '、'}
               t={t}
+              language={uiLanguage}
             />
             {alphasiftItem ? (
               <SettingsSectionCard

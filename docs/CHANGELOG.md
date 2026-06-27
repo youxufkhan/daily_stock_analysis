@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- [改进] 完成系统设置首次运行配置检查 (FirstRunSetupCard) 状态信息与 AI 服务商模型渠道编辑器 (LLMChannelEditor) 异常及能力检查信息的完整英文本地化，并修正 TaskPanel 大盘任务状态。
+- [改进] 完成 Web 前端剩余界面的英文本地化，包括持仓组合页 (PortfolioPage)、系统设置说明卡、API 与账本异常提示、useSystemConfig/useWatchlist 钩子日志及反馈信息的翻译，使整个应用支持纯英文环境。
+- [文档] 翻译 strategies/ 目录下全部 15 个 YAML 策略文件为英文，将 display_name、description、aliases 和 instructions 汉译英并保持结构和 Markdown 语法一致。
 - [修复] 修复通知 Markdown 表格转换在空单元格后将后续内容错配到错误表头的问题。
 - [修复] 将 Docker 可安装的 Longbridge SDK 版本固定为 0.2.75，避免 `longbridge>=0.2.77` 从包索引消失后导致 docker-build 失败。
 - [修复] 持仓快照今日估值改为受限并发预取多只持仓实时价，减少持仓较多时 Web 组合页面刷新超时。
