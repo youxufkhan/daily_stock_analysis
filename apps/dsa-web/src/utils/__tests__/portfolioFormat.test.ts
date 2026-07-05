@@ -14,7 +14,7 @@ import type { PortfolioPositionItem } from '../../types/portfolio';
 
 const pricedPosition: PortfolioPositionItem = {
   symbol: 'HK00700',
-  market: 'hk',
+  market: 'psx',
   currency: 'HKD',
   quantity: 100,
   avgCost: 300,

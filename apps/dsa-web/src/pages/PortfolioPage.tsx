@@ -112,8 +112,8 @@ function isNewerSignal(left: DecisionSignalItem | undefined, right: DecisionSign
   return getSignalTime(right) > getSignalTime(left);
 }
 
-const DECISION_SIGNAL_MARKETS = new Set<DecisionSignalMarket>(['cn', 'hk', 'us', 'jp', 'kr', 'tw']);
-type PortfolioAccountMarket = 'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'tw';
+const DECISION_SIGNAL_MARKETS = new Set<DecisionSignalMarket>(['psx']);
+type PortfolioAccountMarket = 'psx';
 
 function toDecisionSignalMarket(value: string | null | undefined): DecisionSignalMarket | undefined {
   const normalized = String(value || '').toLowerCase();
@@ -177,8 +177,8 @@ const PortfolioPage: React.FC = () => {
   const [accountForm, setAccountForm] = useState({
     name: '',
     broker: 'Demo',
-    market: 'cn' as PortfolioAccountMarket,
-    baseCurrency: 'CNY',
+    market: 'psx' as PortfolioAccountMarket,
+    baseCurrency: 'PKR',
   });
   const [costMethod, setCostMethod] = useState<PortfolioCostMethod>('fifo');
   const [snapshot, setSnapshot] = useState<PortfolioSnapshotResponse | null>(null);
@@ -789,8 +789,8 @@ const PortfolioPage: React.FC = () => {
       const created = await portfolioApi.createAccount({
         name,
         broker: accountForm.broker.trim() || undefined,
-        market: accountForm.market,
-        baseCurrency: accountForm.baseCurrency.trim() || 'CNY',
+        market: 'psx',
+        baseCurrency: accountForm.baseCurrency.trim() || 'PKR',
       });
       await loadAccounts();
       setSelectedAccount(created.id);
@@ -1082,18 +1082,7 @@ const PortfolioPage: React.FC = () => {
               value={accountForm.baseCurrency}
               onChange={(e) => setAccountForm((prev) => ({ ...prev, baseCurrency: e.target.value.toUpperCase() }))}
             />
-            <select
-              className={PORTFOLIO_SELECT_CLASS}
-              value={accountForm.market}
-              onChange={(e) => setAccountForm((prev) => ({ ...prev, market: e.target.value as PortfolioAccountMarket }))}
-            >
-              <option value="cn">{t('portfolio.marketCN')}</option>
-              <option value="hk">{t('portfolio.marketHK')}</option>
-              <option value="us">{t('portfolio.marketUS')}</option>
-              <option value="jp">{t('portfolio.marketJP')}</option>
-              <option value="kr">{t('portfolio.marketKR')}</option>
-              <option value="tw">{t('portfolio.marketTW')}</option>
-            </select>
+
             <button type="submit" className="btn-secondary text-sm" disabled={accountCreating}>
               {accountCreating ? t('portfolio.creating') : t('portfolio.createAccount')}
             </button>
@@ -1104,15 +1093,15 @@ const PortfolioPage: React.FC = () => {
       <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <Card variant="gradient" padding="md">
           <p className="text-xs text-secondary">{text.totalEquity}</p>
-          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalEquity, snapshot?.currency || 'CNY')}</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalEquity, snapshot?.currency || 'PKR')}</p>
         </Card>
         <Card variant="gradient" padding="md">
           <p className="text-xs text-secondary">{text.totalMarketValue}</p>
-          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalMarketValue, snapshot?.currency || 'CNY')}</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalMarketValue, snapshot?.currency || 'PKR')}</p>
         </Card>
         <Card variant="gradient" padding="md">
           <p className="text-xs text-secondary">{text.totalCash}</p>
-          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalCash, snapshot?.currency || 'CNY')}</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatMoney(snapshot?.totalCash, snapshot?.currency || 'PKR')}</p>
         </Card>
         <Card variant="gradient" padding="md">
           <div className="flex items-start justify-between gap-3">
@@ -1187,7 +1176,7 @@ const PortfolioPage: React.FC = () => {
                       <td className="py-2 pr-2 text-right">{row.quantity.toFixed(2)}</td>
                       <td className="py-2 pr-2 text-right">{row.avgCost.toFixed(4)}</td>
                       <td className="py-2 pr-2 text-right">
-                        <div>{formatPositionPrice(row)}</div>
+                        <div>{formatPositionPrice(row, language)}</div>
                         <div className={`text-[11px] ${hasPositionPrice(row) ? 'text-secondary' : 'text-warning'}`}>
                           {getPositionPriceLabel(row)}
                         </div>
@@ -1299,7 +1288,7 @@ const PortfolioPage: React.FC = () => {
           <h3 className="text-sm font-semibold text-foreground mb-2">{text.scope}</h3>
           <div className="text-xs text-secondary space-y-1">
             <div>{text.accountCount}: {snapshot?.accountCount ?? 0}</div>
-            <div>{text.currency}: {snapshot?.currency || 'CNY'}</div>
+            <div>{text.currency}: {snapshot?.currency || 'PKR'}</div>
             <div>{text.costMethodShort}: {(snapshot?.costMethod || costMethod).toUpperCase()}</div>
           </div>
         </Card>
@@ -1425,7 +1414,7 @@ const PortfolioPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <select className={PORTFOLIO_SELECT_CLASS} value={selectedBroker} onChange={(e) => setSelectedBroker(e.target.value)}>
                 {brokers.length > 0 ? (
-                  brokers.map((item) => <option key={item.broker} value={item.broker}>{formatBrokerLabel(item.broker, item.displayName)}</option>)
+                  brokers.map((item) => <option key={item.broker} value={item.broker}>{formatBrokerLabel(item.broker, item.displayName, language)}</option>)
                 ) : (
                   <option value="huatai">{t('portfolio.brokerHuatai')}</option>
                 )}
@@ -1519,7 +1508,7 @@ const PortfolioPage: React.FC = () => {
               {eventType === 'trade' && tradeEvents.map((item) => (
                 <div key={`t-${item.id}`} className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs text-secondary">
                   <div className="min-w-0">
-                    {t('portfolio.eventFormatTrade', { date: item.tradeDate, side: formatSideLabel(item.side), symbol: item.symbol, quantity: item.quantity, price: item.price })}
+                    {t('portfolio.eventFormatTrade', { date: item.tradeDate, side: formatSideLabel(item.side, language), symbol: item.symbol, quantity: item.quantity, price: item.price })}
                   </div>
                   {!writeBlocked ? (
                     <button
@@ -1528,7 +1517,7 @@ const PortfolioPage: React.FC = () => {
                       onClick={() => openDeleteDialog({
                         eventType: 'trade',
                         id: item.id,
-                        message: t('portfolio.confirmDeleteTrade', { date: item.tradeDate, side: formatSideLabel(item.side), symbol: item.symbol, quantity: item.quantity, price: item.price }),
+                        message: t('portfolio.confirmDeleteTrade', { date: item.tradeDate, side: formatSideLabel(item.side, language), symbol: item.symbol, quantity: item.quantity, price: item.price }),
                       })}
                     >
                       {t('portfolio.delete')}
@@ -1539,7 +1528,7 @@ const PortfolioPage: React.FC = () => {
               {eventType === 'cash' && cashEvents.map((item) => (
                 <div key={`c-${item.id}`} className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs text-secondary">
                   <div className="min-w-0">
-                    {item.eventDate} {formatCashDirectionLabel(item.direction)} {item.amount} {item.currency}
+                    {item.eventDate} {formatCashDirectionLabel(item.direction, language)} {item.amount} {item.currency}
                   </div>
                   {!writeBlocked ? (
                     <button
@@ -1548,7 +1537,7 @@ const PortfolioPage: React.FC = () => {
                       onClick={() => openDeleteDialog({
                         eventType: 'cash',
                         id: item.id,
-                        message: t('portfolio.confirmDeleteCash', { date: item.eventDate, direction: formatCashDirectionLabel(item.direction), amount: item.amount, currency: item.currency }),
+                        message: t('portfolio.confirmDeleteCash', { date: item.eventDate, direction: formatCashDirectionLabel(item.direction, language), amount: item.amount, currency: item.currency }),
                       })}
                     >
                       {t('portfolio.delete')}
@@ -1559,7 +1548,7 @@ const PortfolioPage: React.FC = () => {
               {eventType === 'corporate' && corporateEvents.map((item) => (
                 <div key={`ca-${item.id}`} className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs text-secondary">
                   <div className="min-w-0">
-                    {item.effectiveDate} {formatCorporateActionLabel(item.actionType)} {item.symbol}
+                    {item.effectiveDate} {formatCorporateActionLabel(item.actionType, language)} {item.symbol}
                   </div>
                   {!writeBlocked ? (
                     <button
@@ -1568,7 +1557,7 @@ const PortfolioPage: React.FC = () => {
                       onClick={() => openDeleteDialog({
                         eventType: 'corporate',
                         id: item.id,
-                        message: t('portfolio.confirmDeleteCorp', { date: item.effectiveDate, actionType: formatCorporateActionLabel(item.actionType), symbol: item.symbol }),
+                        message: t('portfolio.confirmDeleteCorp', { date: item.effectiveDate, actionType: formatCorporateActionLabel(item.actionType, language), symbol: item.symbol }),
                       })}
                     >
                       {t('portfolio.delete')}

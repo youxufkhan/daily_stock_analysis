@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 class AlphaSiftScreenRequest(BaseModel):
-    market: str = Field("cn", min_length=1, max_length=16)
+    market: str = Field("psx", min_length=1, max_length=16)
     strategy: str = Field("dual_low", min_length=1, max_length=64)
     max_results: int = Field(20, ge=1, le=100)
 

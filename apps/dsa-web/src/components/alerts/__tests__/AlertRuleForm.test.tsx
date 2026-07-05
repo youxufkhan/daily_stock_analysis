@@ -22,7 +22,7 @@ describe('AlertRuleForm', () => {
     onSubmit.mockResolvedValue(undefined);
     getAccounts.mockReset();
     window.localStorage.clear();
-    getAccounts.mockResolvedValue({ accounts: [{ id: 9, name: 'Main', market: 'us', baseCurrency: 'USD', isActive: true }] });
+    getAccounts.mockResolvedValue({ accounts: [{ id: 9, name: 'Main', market: 'psx', baseCurrency: 'USD', isActive: true }] });
   });
 
   function renderEnglishForm() {
@@ -238,13 +238,13 @@ describe('AlertRuleForm', () => {
     render(<AlertRuleForm onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByLabelText('目标范围'), { target: { value: 'market' } });
-    fireEvent.change(screen.getByLabelText('市场区域'), { target: { value: 'hk' } });
+    fireEvent.change(screen.getByLabelText('市场区域'), { target: { value: 'psx' } });
     fireEvent.click(screen.getByRole('button', { name: '创建规则' }));
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
         targetScope: 'market',
-        target: 'hk',
+        target: 'psx',
         alertType: 'market_light_status',
         parameters: { statuses: ['red', 'yellow'] },
       }));
@@ -255,7 +255,7 @@ describe('AlertRuleForm', () => {
     render(<AlertRuleForm onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByLabelText('目标范围'), { target: { value: 'market' } });
-    fireEvent.change(screen.getByLabelText('市场区域'), { target: { value: 'us' } });
+    fireEvent.change(screen.getByLabelText('市场区域'), { target: { value: 'psx' } });
     fireEvent.change(screen.getByLabelText('规则类型'), { target: { value: 'market_light_score_drop' } });
     fireEvent.change(screen.getByLabelText('Score 下降阈值'), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: '创建规则' }));
@@ -263,7 +263,7 @@ describe('AlertRuleForm', () => {
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
         targetScope: 'market',
-        target: 'us',
+        target: 'psx',
         alertType: 'market_light_score_drop',
         parameters: { minDrop: 12 },
       }));

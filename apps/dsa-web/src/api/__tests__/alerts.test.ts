@@ -169,7 +169,7 @@ describe('alertsApi', () => {
           id: 6,
           name: 'market status',
           target_scope: 'market',
-          target: 'cn',
+          target: 'psx',
           alert_type: 'market_light_status',
           parameters: { statuses: ['red', 'yellow'] },
           severity: 'critical',
@@ -182,7 +182,7 @@ describe('alertsApi', () => {
           id: 7,
           name: 'market score drop',
           target_scope: 'market',
-          target: 'us',
+          target: 'psx',
           alert_type: 'market_light_score_drop',
           parameters: { min_drop: 12 },
           severity: 'warning',
@@ -194,7 +194,7 @@ describe('alertsApi', () => {
     const statusRule = await alertsApi.createRule({
       name: 'market status',
       targetScope: 'market',
-      target: 'cn',
+      target: 'psx',
       alertType: 'market_light_status',
       parameters: { statuses: ['red', 'yellow'] },
       severity: 'critical',
@@ -203,7 +203,7 @@ describe('alertsApi', () => {
     const scoreDropRule = await alertsApi.createRule({
       name: 'market score drop',
       targetScope: 'market',
-      target: 'us',
+      target: 'psx',
       alertType: 'market_light_score_drop',
       parameters: { minDrop: 12 },
       severity: 'warning',
@@ -213,7 +213,7 @@ describe('alertsApi', () => {
     expect(post).toHaveBeenNthCalledWith(1, '/api/v1/alerts/rules', {
       name: 'market status',
       target_scope: 'market',
-      target: 'cn',
+      target: 'psx',
       alert_type: 'market_light_status',
       parameters: { statuses: ['red', 'yellow'] },
       severity: 'critical',
@@ -222,7 +222,7 @@ describe('alertsApi', () => {
     expect(post).toHaveBeenNthCalledWith(2, '/api/v1/alerts/rules', {
       name: 'market score drop',
       target_scope: 'market',
-      target: 'us',
+      target: 'psx',
       alert_type: 'market_light_score_drop',
       parameters: { min_drop: 12 },
       severity: 'warning',

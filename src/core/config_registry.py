@@ -3288,7 +3288,7 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
         "help_key": "settings.system.market_review",
         "examples": [
             "MARKET_REVIEW_ENABLED=true",
-            "MARKET_REVIEW_REGION=cn",
+            "MARKET_REVIEW_REGION=psx",
         ],
         "docs": [
             {
@@ -3326,21 +3326,20 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
     },
     "MARKET_REVIEW_REGION": {
         "title": "Market Review Region",
-        "description": "Market region for review: cn (A-shares), hk (Hong Kong), us (US stocks), or both (all markets).",
+        "description": "Market region for review: psx (Pakistan Stock Exchange).",
         "category": "system",
         "data_type": "string",
         "ui_control": "select",
         "is_sensitive": False,
         "is_required": False,
         "is_editable": True,
-        "default_value": "cn",
-        "options": ["cn", "hk", "us", "both"],
-        "validation": {"enum": ["cn", "hk", "us", "both"]},
+        "default_value": "psx",
+        "options": ["psx"],
+        "validation": {"enum": ["psx"]},
         "display_order": 48,
         "help_key": "settings.system.market_review",
         "examples": [
-            "MARKET_REVIEW_REGION=cn",
-            "MARKET_REVIEW_REGION=both",
+            "MARKET_REVIEW_REGION=psx",
         ],
         "docs": [
             {

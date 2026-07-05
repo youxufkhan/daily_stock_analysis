@@ -24,7 +24,7 @@ const {
       status: 'pending',
       message: 'AlphaSift 选股任务已提交',
       strategy: 'dual_low',
-      market: 'cn',
+      market: 'psx',
       maxResults: 3,
     };
   });
@@ -87,7 +87,7 @@ const mockStrategiesResponse = {
       category: 'value',
       tag: 'value',
       tags: ['value'],
-      marketScope: ['cn'],
+      marketScope: ['psx'],
     },
   ],
   strategyCount: 1,
@@ -753,7 +753,7 @@ describe('StockScreeningPage', () => {
     expect(await screen.findByText('选股已开启')).toBeInTheDocument();
 
     const marketSelect = screen.getByLabelText('市场') as HTMLSelectElement;
-    expect(Array.from(marketSelect.options).map((option) => option.value)).toEqual(['cn']);
+    expect(Array.from(marketSelect.options).map((option) => option.value)).toEqual(['psx']);
 
     [
       ['平衡选股', 'balanced_alpha'],
@@ -768,7 +768,7 @@ describe('StockScreeningPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /运行选股/ }));
     await waitFor(() => expect(screenStocks).toHaveBeenCalledTimes(1));
     expect(screenStocks).toHaveBeenCalledWith({
-      market: 'cn',
+      market: 'psx',
       strategy: 'shrink_pullback',
       maxResults: 3,
     });
@@ -893,7 +893,7 @@ describe('StockScreeningPage', () => {
     });
     window.sessionStorage.setItem('dsa.alphasift.activeScreenTask.v1', JSON.stringify({
       taskId: 'screen-task-1',
-      market: 'cn',
+      market: 'psx',
       strategy: 'dual_low',
       maxResults: 3,
     }));

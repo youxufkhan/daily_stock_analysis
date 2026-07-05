@@ -32,7 +32,7 @@ describe('decisionSignalsApi', () => {
           id: 11,
           stock_code: '600519',
           stock_name: '贵州茅台',
-          market: 'cn',
+          market: 'psx',
           source_type: 'analysis',
           source_agent: null,
           source_report_id: 3001,
@@ -69,7 +69,7 @@ describe('decisionSignalsApi', () => {
     const response = await decisionSignalsApi.create({
       stockCode: '600519',
       stockName: '贵州茅台',
-      market: 'cn',
+      market: 'psx',
       sourceType: 'analysis',
       sourceReportId: 3001,
       traceId: 'trace-3001',
@@ -101,7 +101,7 @@ describe('decisionSignalsApi', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/decision-signals', {
       stock_code: '600519',
       stock_name: '贵州茅台',
-      market: 'cn',
+      market: 'psx',
       source_type: 'analysis',
       source_report_id: 3001,
       trace_id: 'trace-3001',
@@ -145,7 +145,7 @@ describe('decisionSignalsApi', () => {
           {
             id: 12,
             stock_code: 'HK00700',
-            market: 'hk',
+            market: 'psx',
             source_type: 'manual',
             trigger_source: 'web',
             action: 'hold',
@@ -160,7 +160,7 @@ describe('decisionSignalsApi', () => {
     });
 
     const response = await decisionSignalsApi.list({
-      market: 'hk',
+      market: 'psx',
       stockCode: '00700',
       action: 'hold',
       marketPhase: 'postmarket',
@@ -181,7 +181,7 @@ describe('decisionSignalsApi', () => {
 
     expect(get).toHaveBeenCalledWith('/api/v1/decision-signals', {
       params: {
-        market: 'hk',
+        market: 'psx',
         stock_code: '00700',
         action: 'hold',
         market_phase: 'postmarket',
@@ -228,16 +228,16 @@ describe('decisionSignalsApi', () => {
       },
     });
 
-    const response = await decisionSignalsApi.getLatest('00700.HK', { market: 'hk', limit: 2 });
+    const response = await decisionSignalsApi.getLatest('00700.HK', { market: 'psx', limit: 2 });
 
     expect(get).toHaveBeenCalledWith('/api/v1/decision-signals/latest/00700.HK', {
-      params: { market: 'hk', limit: 2 },
+      params: { market: 'psx', limit: 2 },
     });
     expect(response.pageSize).toBe(2);
   });
 
   it('rejects slash-containing latest stock codes before calling an unsupported backend path', async () => {
-    await expect(decisionSignalsApi.getLatest('HK/00700', { market: 'hk' })).rejects.toThrow(
+    await expect(decisionSignalsApi.getLatest('HK/00700', { market: 'psx' })).rejects.toThrow(
       'DecisionSignal latest stockCode cannot contain "/"',
     );
     expect(get).not.toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe('decisionSignalsApi', () => {
       data: {
         id: 13,
         stock_code: 'AAPL',
-        market: 'us',
+        market: 'psx',
         source_type: 'agent',
         trigger_source: 'api',
         action: 'reduce',
@@ -260,7 +260,7 @@ describe('decisionSignalsApi', () => {
       data: {
         id: 13,
         stock_code: 'AAPL',
-        market: 'us',
+        market: 'psx',
         source_type: 'agent',
         trigger_source: 'api',
         action: 'reduce',
@@ -312,7 +312,7 @@ describe('decisionSignalsApi', () => {
             end_close: 105,
             stock_return_pct: 5,
             action: 'buy',
-            market: 'cn',
+            market: 'psx',
             plan_quality: 'complete',
             data_quality_level: 'good',
             holding_state: 'holding',
@@ -348,7 +348,7 @@ describe('decisionSignalsApi', () => {
       signalId: 13,
       horizons: ['3d'],
       force: true,
-      market: 'cn',
+      market: 'psx',
       status: 'active',
     });
     const listed = await decisionSignalsApi.listOutcomes({ signalId: 13, horizon: '3d' });
@@ -357,7 +357,7 @@ describe('decisionSignalsApi', () => {
       signal_id: 13,
       horizons: ['3d'],
       force: true,
-      market: 'cn',
+      market: 'psx',
       status: 'active',
     });
     expect(get).toHaveBeenCalledWith('/api/v1/decision-signals/outcomes', {

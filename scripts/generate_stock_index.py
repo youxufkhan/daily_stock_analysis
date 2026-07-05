@@ -108,27 +108,8 @@ def determine_market_and_type(code: str) -> tuple:
     Returns:
         Tuple of (market, asset_type)
     """
-    if code.isdigit():
-        if len(code) == 5:
-            # Five digits: likely HK stock or legacy B-share.
-            if code.startswith('0') or code.startswith('2'):
-                return 'HK', 'stock'
-            return 'CN', 'stock'
-        elif len(code) == 6:
-            # Six digits: A-share universe.
-            if code.startswith('6'):
-                return 'CN', 'stock'  # Shanghai
-            elif code.startswith(('0', '2', '3')):
-                return 'CN', 'stock'  # Shenzhen
-            elif code.startswith('8'):
-                return 'BSE', 'stock'  # Beijing Stock Exchange
-            return 'CN', 'stock'
-        elif len(code) == 4:
-            # Four digits: likely a US symbol or special market code.
-            return 'US', 'stock'
-
-    # 字母代码，美股或其他
-    return 'US', 'stock'
+    # Everything is PSX
+    return 'psx', 'stock'
 
 
 def market_to_suffix(market: str) -> str:
@@ -141,45 +122,14 @@ def market_to_suffix(market: str) -> str:
     Returns:
         Market suffix
     """
-    suffix_map = {
-        'CN': 'SH',  # 简化处理，默认上海
-        'HK': 'HK',
-        'US': 'US',
-        'INDEX': 'SH',
-        'ETF': 'SH',
-        'BSE': 'BJ',
-    }
-    return suffix_map.get(market, 'SH')
+    return 'PSX'
 
 
 def build_canonical_code(code: str, market: str) -> str:
     """
     Generate canonical stock code based on code and market.
-
-    A-shares need to distinguish between SH/SZ/BJ, cannot rely solely on the general CN -> SH mapping.
     """
-    if market == 'CN' and code.isdigit() and len(code) == 6:
-        # Shanghai Stock Exchange (SH)
-        # 60xxxx: Main board, 688xxx: STAR market, 900xxx: B-shares
-        if code.startswith(('6', '900')):
-            return f"{code}.SH"
-
-        # Shenzhen Stock Exchange (SZ)
-        # 00xxxx: Main board, 30xxxx: ChiNext, 20xxxx: B-shares
-        if code.startswith(('0', '2', '3')):
-            return f"{code}.SZ"
-
-        # Beijing Stock Exchange (BJ)
-        # 920xxx: New codes and migrated stock codes after April 2024
-        # 43xxxx, 83xxxx, 87xxxx, 88xxxx: Historical/Temporary codes
-        # 81xxxx, 82xxxx: Convertible bonds/Preferred stocks
-        if code.startswith(('920', '43', '83', '87', '88', '81', '82')):
-            return f"{code}.BJ"
-
-    if market == 'BSE' and code.isdigit() and len(code) == 6:
-        return f"{code}.BJ"
-
-    return f"{code}.{market_to_suffix(market)}"
+    return f"{code}.PSX"
 
 
 def generate_aliases(name: str) -> List[str]:
@@ -196,29 +146,16 @@ def generate_aliases(name: str) -> List[str]:
 
     # 常见简称映射
     alias_map = {
-        '贵州茅台': ['茅台'],
-        '中国平安': ['平安'],
-        '平安银行': ['平银'],
-        '招商银行': ['招行'],
-        '五粮液': ['五粮'],
-        '宁德时代': ['宁德'],
-        '比亚迪': ['比亚'],
-        '工商银行': ['工行'],
-        '建设银行': ['建行'],
-        '农业银行': ['农行'],
-        '中国银行': ['中行'],
-        '交通银行': ['交行'],
-        '兴业银行': ['兴业'],
-        '浦发银行': ['浦发'],
-        '民生银行': ['民生'],
-        '中信证券': ['中信'],
-        '东方财富': ['东财'],
-        '海康威视': ['海康'],
-        '隆基绿能': ['隆基'],
-        '中国神华': ['神华'],
-        '长江电力': ['长电'],
-        '中国石化': ['石化'],
-        '中国石油': ['石油'],
+        'Systems Limited': ['Systems', 'SYS'],
+        'TRG Pakistan': ['TRG'],
+        'Lucky Cement': ['Lucky'],
+        'Hub Power Company': ['Hubco'],
+        'Engro Corporation': ['Engro'],
+        'Meezan Bank Limited': ['Meezan'],
+        'Oil & Gas Development': ['OGDCL'],
+        'Pakistan Petroleum': ['PPL'],
+        'Fauji Fertilizer': ['FFC'],
+        'Pakistan Oilfields': ['POL'],
     }
 
     if name in alias_map:
@@ -275,37 +212,36 @@ def main():
     parser.add_argument(
         '--verbose', '-v',
         action='store_true',
-        help='详细模式：显示前10条数据预览'
+        help='Verbose mode: show preview of first 10 items'
     )
     args = parser.parse_args()
 
-    print("开始生成股票索引...")
+    print("Starting stock index generation...")
 
-    # 生成索引（MVP：使用现有映射）
     index = generate_stock_index_from_map()
-    print(f"共生成 {len(index)} 条索引")
+    print(f"Generated {len(index)} indices")
 
     # 按市场统计
     market_stats = {}
     for item in index:
         market = item['market']
         market_stats[market] = market_stats.get(market, 0) + 1
-    print(f"市场分布：{market_stats}")
+    print(f"Market distribution: {market_stats}")
 
     # 压缩格式（减少文件大小）
     compressed = compress_index(index)
 
     # 测试模式：不写入文件
     if args.test:
-        print("\n[测试模式] 不会写入文件")
-        print(f"预计文件大小：{len(json.dumps(compressed, ensure_ascii=False, separators=(',', ':'))) / 1024:.2f} KB")
+        print("\n[Test mode] No file will be written")
+        print(f"Estimated file size: {len(json.dumps(compressed, ensure_ascii=False, separators=(',', ':'))) / 1024:.2f} KB")
 
         if args.verbose:
-            print("\n前10条数据预览：")
+            print("\nPreview of first 10 items:")
             for i, item in enumerate(index[:10]):
                 print(f"  {i + 1}. {item['canonicalCode']} - {item['nameZh']} ({item['market']})")
 
-        print("\n✓ 测试通过，数据格式正确")
+        print("\n✓ Test passed, data format is correct")
         return 0
 
     # 输出路径
@@ -324,13 +260,13 @@ def main():
         f.write(']\n')
 
     file_size = output_path.stat().st_size
-    print(f"索引已生成：{output_path}")
-    print(f"文件大小：{file_size / 1024:.2f} KB")
+    print(f"Index generated: {output_path}")
+    print(f"File size: {file_size / 1024:.2f} KB")
 
     # 验证文件可读
     with open(output_path, 'r', encoding='utf-8') as f:
         test_data = json.load(f)
-        print(f"验证通过：{len(test_data)} 条记录")
+        print(f"Verification passed: {len(test_data)} records")
 
     return 0
 

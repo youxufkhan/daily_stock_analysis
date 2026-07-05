@@ -131,7 +131,7 @@ def _symbol_scope_lookup_values(code: str, market: str) -> List[str]:
         add_case_variants(f"{digits}.HK")
         return values
 
-    if (market or "").strip().lower() != "cn":
+    if (market or "").strip().lower() != "psx":
         return values
     if not (normalized.isdigit() and len(normalized) == 6):
         return values
@@ -266,7 +266,7 @@ class StockAnalysisPipeline:
                 api_url=self.config.social_sentiment_api_url,
             )
             if self.social_sentiment_service.is_available:
-                logger.info("Social sentiment service enabled (Reddit/X/Polymarket, US stocks only)")
+                logger.info("Social sentiment service enabled")
         except Exception as exc:
             logger.warning(
                 "社交舆情服务初始化失败，将跳过舆情分析: %s",
@@ -547,7 +547,7 @@ class StockAnalysisPipeline:
             persisted_intelligence_context = self._load_persisted_intelligence_context(
                 code=code,
                 stock_name=stock_name,
-                market=market or "cn",
+                market=market or "psx",
             )
             news_result_count: Optional[int] = None
             self._emit_progress(46, f"{stock_name}：正在检索新闻与舆情")
@@ -589,8 +589,8 @@ class StockAnalysisPipeline:
             else:
                 logger.info(f"{stock_name}({code}) 搜索服务不可用，跳过情报搜索")
 
-            # Step 4.5: Social sentiment intelligence (US stocks only)
-            if self.social_sentiment_service is not None and self.social_sentiment_service.is_available and is_us_stock_code(code):
+            # Step 4.5: Social sentiment intelligence
+            if self.social_sentiment_service is not None and self.social_sentiment_service.is_available:
                 try:
                     social_context = self.social_sentiment_service.get_social_context(code)
                     if social_context:
@@ -1079,11 +1079,9 @@ class StockAnalysisPipeline:
         if not isinstance(market, str) or not market.strip():
             market = get_market_for_stock(normalize_stock_code(code))
 
-        # For HK/US: the offshore adapter already populates belong_boards from
-        # yfinance sector/industry. Don't overwrite it (and we have no AkShare
-        # 板块 endpoint for those markets anyway). Default to [] when callers
-        # pass a minimal context without the key.
-        if market != "cn":
+        # For PSX: no AkShare 板块 endpoint for those markets anyway.
+        # Default to [] when callers pass a minimal context without the key.
+        if market != "psx":
             enriched_context.setdefault("belong_boards", [])
             return enriched_context
 
@@ -1199,7 +1197,7 @@ class StockAnalysisPipeline:
             persisted_intelligence_context = self._load_persisted_intelligence_context(
                 code=code,
                 stock_name=stock_name,
-                market=get_market_for_stock(normalize_stock_code(code)) or "cn",
+                market=get_market_for_stock(normalize_stock_code(code)) or "psx",
             )
             if persisted_intelligence_context:
                 existing = initial_context.get("news_context")

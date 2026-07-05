@@ -40,11 +40,10 @@ class RelativePathFormatter(logging.Formatter):
 
     def format(self, record):
         # 将绝对路径转为相对路径
-        try:
-            record.pathname = str(Path(record.pathname).relative_to(self.relative_to))
-        except ValueError:
-            # 如果无法转换为相对路径，保持原样
-            pass
+        pathname = record.pathname
+        rel_to = str(self.relative_to) + "/"
+        if pathname.startswith(rel_to):
+            record.pathname = pathname[len(rel_to):]
         return super().format(record)
 
 

@@ -16,7 +16,7 @@ DecisionSignalSourceType = Literal["analysis", "agent", "alert", "market_review"
 DecisionSignalStatus = Literal["active", "expired", "invalidated", "closed", "archived"]
 DecisionSignalPlanQuality = Literal["complete", "partial", "minimal", "unknown"]
 DecisionSignalHorizon = Literal["intraday", "1d", "3d", "5d", "10d", "swing", "long"]
-DecisionSignalMarket = Literal["cn", "hk", "us", "jp", "kr", "tw"]
+DecisionSignalMarket = Literal["psx"]
 DecisionSignalOutcomeStatus = Literal["completed", "unable"]
 DecisionSignalOutcomeValue = Literal["hit", "miss", "neutral"]
 DecisionSignalFeedbackValue = Literal["useful", "not_useful"]
@@ -26,7 +26,7 @@ DecisionSignalFeedbackSource = Literal["web", "api"]
 class DecisionSignalCreateRequest(BaseModel):
     stock_code: str = Field(..., min_length=1, max_length=32)
     stock_name: Optional[str] = Field(None, json_schema_extra={"maxLength": 64})
-    market: DecisionSignalMarket
+    market: DecisionSignalMarket = Field(default="psx", description="Defaults to psx. Other legacy markets deprecated.")
     source_type: DecisionSignalSourceType
     source_agent: Optional[str] = Field(None, json_schema_extra={"maxLength": 64})
     source_report_id: Optional[int] = None

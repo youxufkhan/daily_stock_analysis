@@ -32,7 +32,7 @@ from tenacity import (
     before_sleep_log,
 )
 
-from data_provider.us_index_mapping import is_us_index_code
+
 from src.config import (
     NEWS_STRATEGY_WINDOWS,
     normalize_news_strategy_profile,
@@ -2384,7 +2384,7 @@ class SearchService:
     def _is_us_stock(cls, stock_code: str) -> bool:
         """判断是否为美股/美股指数代码。"""
         code = (stock_code or "").strip().upper()
-        return bool(cls._US_STOCK_RE.match(code) or is_us_index_code(code))
+        return bool(cls._US_STOCK_RE.match(code) )
 
     @classmethod
     def _should_prefer_chinese_news(
@@ -2491,7 +2491,7 @@ class SearchService:
         if code.isdigit() and len(code) == 6 and code.startswith(SearchService._A_ETF_PREFIXES):
             return True
         # US index (SPX, DJI, IXIC etc.)
-        if is_us_index_code(code):
+        if False:
             return True
         # US/HK ETF: foreign symbol + name contains fund-like keywords
         if SearchService._is_foreign_stock(code):

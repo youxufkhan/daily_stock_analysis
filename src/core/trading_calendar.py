@@ -36,22 +36,15 @@ except ImportError:
     )
 
 # Market -> exchange code (exchange-calendars)
-MARKET_EXCHANGE = {"cn": "XSHG", "hk": "XHKG", "us": "XNYS", "jp": "XTKS", "kr": "XKRX", "tw": "XTAI"}
+MARKET_EXCHANGE = {"pk": "XKAR", "psx": "XKAR"}
 
 # Market -> IANA timezone for "today"
-MARKET_TIMEZONE = {
-    "cn": "Asia/Shanghai",
-    "hk": "Asia/Hong_Kong",
-    "us": "America/New_York",
-    "jp": "Asia/Tokyo",
-    "kr": "Asia/Seoul",
-    "tw": "Asia/Taipei",
-}
+MARKET_TIMEZONE = {"pk": "Asia/Karachi", "psx": "Asia/Karachi"}
 
 # P0 market phase baseline (Issue #1386). This is an intentionally small
 # regular-session inference layer; it does not change existing fail-open
 # trading-day filtering or effective-date behavior.
-_CLOSING_AUCTION_WINDOW_MINUTES = {"cn": 3, "hk": 10, "us": 5}
+_CLOSING_AUCTION_WINDOW_MINUTES = {"pk": 10, "psx": 10}
 _SUPPORTED_ANALYSIS_PHASES = {
     "auto",
     "premarket",
@@ -114,40 +107,12 @@ def get_market_for_stock(code: str) -> Optional[str]:
     Infer market region for a stock code.
 
     Returns:
-        'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'tw' | None (None = unrecognized, fail-open: treat as open)
+        'psx' | None (None = unrecognized, fail-open: treat as open)
     """
     if not code or not isinstance(code, str):
         return None
-    code = (code or "").strip().upper()
-
-    from data_provider import is_us_stock_code, is_us_index_code, is_hk_stock_code
-
-    if is_us_stock_code(code) or is_us_index_code(code):
-        return "us"
-    if is_hk_stock_code(code):
-        return "hk"
-    if code.endswith(".T"):
-        base = code[:-2]
-        if base.isdigit() and len(base) in (4, 5):
-            return "jp"
-    if code.endswith((".KS", ".KQ")):
-        base = code.rsplit(".", 1)[0]
-        if base.isdigit() and len(base) == 6:
-            return "kr"
-    # Taiwan: TWSE `.TW` / TPEx `.TWO`, base 4-6 digits. Checked before the
-    # bare 6-digit A-share fallback so only the explicit suffix opts into TW.
-    if code.endswith(".TWO"):
-        base = code[:-4]
-        if base.isdigit() and len(base) in (4, 5, 6):
-            return "tw"
-    if code.endswith(".TW"):
-        base = code[:-3]
-        if base.isdigit() and len(base) in (4, 5, 6):
-            return "tw"
-    # A-share: 6-digit numeric
-    if code.isdigit() and len(code) == 6:
-        return "cn"
-    return None
+    
+    return "psx"
 
 
 def is_market_open(market: str, check_date: date) -> bool:
@@ -157,7 +122,7 @@ def is_market_open(market: str, check_date: date) -> bool:
     Fail-open: returns True if exchange-calendars unavailable or date out of range.
 
     Args:
-        market: 'cn' | 'hk' | 'us'
+        market: 'psx'
         check_date: Date to check
 
     Returns:
@@ -532,10 +497,10 @@ def get_open_markets_today() -> Set[str]:
     Get markets that are open today (by each market's local timezone).
 
     Returns:
-        Set of market keys ('cn', 'hk', 'us') that are trading today
+        Set of market keys ('psx') that are trading today
     """
     if not _XCALS_AVAILABLE:
-        return {"cn", "hk", "us"}
+        return {"psx"}
     result: Set[str] = set()
     for mkt, tz_name in MARKET_TIMEZONE.items():
         try:
@@ -556,22 +521,14 @@ def compute_effective_region(
     Compute effective market review region given config and open markets.
 
     Args:
-        config_region: From MARKET_REVIEW_REGION ('cn' | 'hk' | 'us' | 'both')
+        config_region: From MARKET_REVIEW_REGION ('psx')
         open_markets: Markets open today
 
     Returns:
         None: caller uses config default (check disabled)
         '': all relevant markets closed, skip market review
-        'cn' | 'hk' | 'us' | 'both': effective subset for today
+        'psx': effective subset for today
     """
-    if config_region not in ("cn", "hk", "us", "both"):
-        config_region = "cn"
-    if config_region in ("cn", "hk", "us"):
-        return config_region if config_region in open_markets else ""
-    # both: return only the markets that are actually open today
-    parts = [m for m in ("cn", "hk", "us") if m in open_markets]
-    if not parts:
-        return ""
-    if len(parts) == 1:
-        return parts[0]
-    return ",".join(parts)
+    if config_region not in ("psx",):
+        config_region = "psx"
+    return config_region if config_region in open_markets else ""
