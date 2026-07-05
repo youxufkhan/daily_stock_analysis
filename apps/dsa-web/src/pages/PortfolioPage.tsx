@@ -1187,7 +1187,7 @@ const PortfolioPage: React.FC = () => {
                       <td className="py-2 pr-2 text-right">{row.quantity.toFixed(2)}</td>
                       <td className="py-2 pr-2 text-right">{row.avgCost.toFixed(4)}</td>
                       <td className="py-2 pr-2 text-right">
-                        <div>{formatPositionPrice(row)}</div>
+                        <div>{formatPositionPrice(row, language)}</div>
                         <div className={`text-[11px] ${hasPositionPrice(row) ? 'text-secondary' : 'text-warning'}`}>
                           {getPositionPriceLabel(row)}
                         </div>
@@ -1425,7 +1425,7 @@ const PortfolioPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <select className={PORTFOLIO_SELECT_CLASS} value={selectedBroker} onChange={(e) => setSelectedBroker(e.target.value)}>
                 {brokers.length > 0 ? (
-                  brokers.map((item) => <option key={item.broker} value={item.broker}>{formatBrokerLabel(item.broker, item.displayName)}</option>)
+                  brokers.map((item) => <option key={item.broker} value={item.broker}>{formatBrokerLabel(item.broker, item.displayName, language)}</option>)
                 ) : (
                   <option value="huatai">{t('portfolio.brokerHuatai')}</option>
                 )}
@@ -1519,7 +1519,7 @@ const PortfolioPage: React.FC = () => {
               {eventType === 'trade' && tradeEvents.map((item) => (
                 <div key={`t-${item.id}`} className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs text-secondary">
                   <div className="min-w-0">
-                    {t('portfolio.eventFormatTrade', { date: item.tradeDate, side: formatSideLabel(item.side), symbol: item.symbol, quantity: item.quantity, price: item.price })}
+                    {t('portfolio.eventFormatTrade', { date: item.tradeDate, side: formatSideLabel(item.side, language), symbol: item.symbol, quantity: item.quantity, price: item.price })}
                   </div>
                   {!writeBlocked ? (
                     <button
@@ -1528,7 +1528,7 @@ const PortfolioPage: React.FC = () => {
                       onClick={() => openDeleteDialog({
                         eventType: 'trade',
                         id: item.id,
-                        message: t('portfolio.confirmDeleteTrade', { date: item.tradeDate, side: formatSideLabel(item.side), symbol: item.symbol, quantity: item.quantity, price: item.price }),
+                        message: t('portfolio.confirmDeleteTrade', { date: item.tradeDate, side: formatSideLabel(item.side, language), symbol: item.symbol, quantity: item.quantity, price: item.price }),
                       })}
                     >
                       {t('portfolio.delete')}
@@ -1539,7 +1539,7 @@ const PortfolioPage: React.FC = () => {
               {eventType === 'cash' && cashEvents.map((item) => (
                 <div key={`c-${item.id}`} className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs text-secondary">
                   <div className="min-w-0">
-                    {item.eventDate} {formatCashDirectionLabel(item.direction)} {item.amount} {item.currency}
+                    {item.eventDate} {formatCashDirectionLabel(item.direction, language)} {item.amount} {item.currency}
                   </div>
                   {!writeBlocked ? (
                     <button
@@ -1548,7 +1548,7 @@ const PortfolioPage: React.FC = () => {
                       onClick={() => openDeleteDialog({
                         eventType: 'cash',
                         id: item.id,
-                        message: t('portfolio.confirmDeleteCash', { date: item.eventDate, direction: formatCashDirectionLabel(item.direction), amount: item.amount, currency: item.currency }),
+                        message: t('portfolio.confirmDeleteCash', { date: item.eventDate, direction: formatCashDirectionLabel(item.direction, language), amount: item.amount, currency: item.currency }),
                       })}
                     >
                       {t('portfolio.delete')}
@@ -1559,7 +1559,7 @@ const PortfolioPage: React.FC = () => {
               {eventType === 'corporate' && corporateEvents.map((item) => (
                 <div key={`ca-${item.id}`} className="flex items-start justify-between gap-3 border-b border-white/5 py-2 text-xs text-secondary">
                   <div className="min-w-0">
-                    {item.effectiveDate} {formatCorporateActionLabel(item.actionType)} {item.symbol}
+                    {item.effectiveDate} {formatCorporateActionLabel(item.actionType, language)} {item.symbol}
                   </div>
                   {!writeBlocked ? (
                     <button
@@ -1568,7 +1568,7 @@ const PortfolioPage: React.FC = () => {
                       onClick={() => openDeleteDialog({
                         eventType: 'corporate',
                         id: item.id,
-                        message: t('portfolio.confirmDeleteCorp', { date: item.effectiveDate, actionType: formatCorporateActionLabel(item.actionType), symbol: item.symbol }),
+                        message: t('portfolio.confirmDeleteCorp', { date: item.effectiveDate, actionType: formatCorporateActionLabel(item.actionType, language), symbol: item.symbol }),
                       })}
                     >
                       {t('portfolio.delete')}

@@ -36,22 +36,15 @@ except ImportError:
     )
 
 # Market -> exchange code (exchange-calendars)
-MARKET_EXCHANGE = {"cn": "XSHG", "hk": "XHKG", "us": "XNYS", "jp": "XTKS", "kr": "XKRX", "tw": "XTAI"}
+MARKET_EXCHANGE = {"pk": "XKAR"}
 
 # Market -> IANA timezone for "today"
-MARKET_TIMEZONE = {
-    "cn": "Asia/Shanghai",
-    "hk": "Asia/Hong_Kong",
-    "us": "America/New_York",
-    "jp": "Asia/Tokyo",
-    "kr": "Asia/Seoul",
-    "tw": "Asia/Taipei",
-}
+MARKET_TIMEZONE = {"pk": "Asia/Karachi"}
 
 # P0 market phase baseline (Issue #1386). This is an intentionally small
 # regular-session inference layer; it does not change existing fail-open
 # trading-day filtering or effective-date behavior.
-_CLOSING_AUCTION_WINDOW_MINUTES = {"cn": 3, "hk": 10, "us": 5}
+_CLOSING_AUCTION_WINDOW_MINUTES = {"pk": 10}
 _SUPPORTED_ANALYSIS_PHASES = {
     "auto",
     "premarket",

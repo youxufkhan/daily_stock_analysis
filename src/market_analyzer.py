@@ -145,7 +145,7 @@ class MarketAnalyzer:
         self.search_service = search_service
         self.analyzer = analyzer
         self.data_manager = DataFetcherManager()
-        self.region = region if region in ("cn", "us", "hk") else "cn"
+        self.region = region if region in ("cn", "us", "hk", "pk") else "cn"
         self.profile: MarketProfile = get_profile(self.region)
         self.strategy = get_market_strategy_blueprint(self.region)
 
@@ -164,31 +164,19 @@ class MarketAnalyzer:
 
     def _get_market_scope_name(self, review_language: str | None = None) -> str:
         review_language = review_language or self._get_review_language()
-        if self.region == "us":
-            return "US market" if review_language == "en" else "美股市场"
-        if self.region == "hk":
-            return "Hong Kong market" if review_language == "en" else "港股市场"
         if review_language == "en":
-            return "A-share market"
-        return "A股市场"
+            return "PSX market"
+        return "巴基斯坦市场"
 
     def _get_turnover_unit_label(self) -> str:
         """Return the turnover unit label for the current market/language."""
-        if self.region == "us":
-            return "USD bn" if self._get_review_language() == "en" else "十亿美元"
-        if self.region == "hk":
-            return "HKD bn" if self._get_review_language() == "en" else "十亿港元"
-        return "CNY 100m" if self._get_review_language() == "en" else "亿"
+        return "PKR bn" if self._get_review_language() == "en" else "十亿卢比"
 
     def _format_turnover_value(self, amount_raw: float) -> str:
         """Format raw turnover according to market-specific units."""
         if amount_raw == 0.0:
             return "N/A"
-        if self.region in ("us", "hk"):
-            return f"{amount_raw / 1e9:.2f}"
-        if amount_raw > 1e6:
-            return f"{amount_raw / 1e8:.0f}"
-        return f"{amount_raw:.0f}"
+        return f"{amount_raw / 1e9:.2f}"
 
     def _get_index_change_arrow(self, change_pct: float) -> str:
         if change_pct == 0:
@@ -200,116 +188,17 @@ class MarketAnalyzer:
 
     def _get_review_title(self, date: str) -> str:
         if self._get_review_language() == "en":
-            market_names = {"us": "US Market Recap", "hk": "HK Market Recap"}
-            market_name = market_names.get(self.region, "A-share Market Recap")
-            return f"## {date} {market_name}"
-        return f"## {date} 大盘复盘"
+            return f"## {date} PSX Market Recap"
+        return f"## {date} 市场复盘"
 
     def _get_index_hint(self) -> str:
-        if self._get_review_language() == "en":
-            if self.region == "us":
-                return "Analyze the key moves in the S&P 500, Nasdaq, Dow, and other major indices."
-            if self.region == "hk":
-                return "Analyze the key moves in the HSI, Hang Seng Tech, HSCEI, and other major indices."
-            return "Analyze the price action in the SSE, SZSE, ChiNext, and other major indices."
         return self.profile.prompt_index_hint
 
     def _get_strategy_prompt_block(self) -> str:
-        if self.region == "hk" and self._get_review_language() == "en":
-            return """## Strategy Blueprint: Hong Kong Market Regime Strategy
-Focus on HSI trend, southbound flow dynamics, and sector rotation to define next-session risk posture.
-
-### Strategy Principles
-- Read market regime from HSI, HSTECH, and HSCEI alignment first.
-- Track southbound capital flow as a key sentiment driver.
-- Translate recap into actionable risk-on/risk-off stance with clear invalidation points.
-
-### Analysis Dimensions
-- Trend Regime: Classify the market as momentum, range, or risk-off.
-  - Are HSI/HSTECH/HSCEI directionally aligned
-  - Did volume confirm the move
-  - Are key index levels reclaimed or lost
-- Capital Flows: Map southbound flow and macro narrative into equity risk appetite.
-  - Southbound net flow direction and magnitude
-  - USD/HKD and China policy implications
-  - Breadth and leadership concentration
-- Sector Themes: Identify persistent leaders and vulnerable laggards.
-  - Tech/internet platform trend persistence
-  - Financials/property sensitivity to policy shifts
-  - Defensive vs growth factor rotation
-
-### Action Framework
-- Risk-on: broad index breakout with expanding southbound participation.
-- Neutral: mixed index signals; focus on selective relative strength.
-- Risk-off: failed breakouts and rising volatility; prioritize capital preservation."""
-        if self.region == "us" and self._get_review_language() == "zh":
-            return """## 美股市场三段式复盘策略
-聚焦指数趋势、宏观叙事与板块轮动，给出次日风控与仓位框架。
-
-### 策略原则
-- 先看标普500、纳斯达克、道琼斯是否同向，确认主线是否一致。
-- 结合宏观与流动性指标，识别风险偏好是修复还是转弱。
-- 将复盘输出映射为“进攻/均衡/防守”动作建议，并给出明确触发失效条件。
-
-### 分析维度
-- 趋势结构：明确市场处于上冲、震荡还是防守转向，判断是否存在关键支撑位背离。
-- 资金与情绪：区分宏观政策、货币面与波动率对权益风险的影响。
-- 主题线索：识别持续性最强的主题与板块轮动是否形成可交易主线。
-
-### 行动框架
-- 进攻：主板块联动上行且量能/风险位同步改善。
-- 均衡：指数分化或量能未明显放大，仓位保守执行。
-- 防守：突破失守且波动率抬升时，优先减码并保留反弹可交易性。"""
-        if not (self.region == "cn" and self._get_review_language() == "en"):
-            return self.strategy.to_prompt_block()
-        return """## Strategy Blueprint: A-share Three-Phase Recap Strategy
-Focus on index trend, liquidity, and sector rotation to shape the next-session trading plan.
-
-### Strategy Principles
-- Read index direction first, then confirm liquidity structure, and finally test sector persistence.
-- Every conclusion must map to position sizing, trading pace, and risk-control actions.
-- Base judgments on today's data and the latest 3-day news flow without inventing unverified information.
-
-### Analysis Dimensions
-- Trend Structure: Determine whether the market is in an uptrend, range, or defensive phase.
-  - Are the SSE, SZSE, and ChiNext moving in the same direction
-  - Is the market advancing on expanding volume or slipping on contracting volume
-  - Have key support or resistance levels been reclaimed or broken
-- Liquidity & Sentiment: Identify near-term risk appetite and market temperature.
-  - Advance/decline breadth and limit-up/limit-down structure
-  - Whether turnover is expanding or fading
-  - Whether high-beta leaders are showing divergence
-- Leading Themes: Distill tradable leadership and areas to avoid.
-  - Whether leading sectors have clear event catalysts
-  - Whether sector leaders are pulling the group higher
-  - Whether weakness is broadening across lagging sectors
-
-### Action Framework
-- Offensive: indices rise in sync, turnover expands, and core themes strengthen.
-- Balanced: index divergence or low-volume consolidation; keep sizing controlled and wait for confirmation.
-- Defensive: indices weaken and laggards broaden; prioritize risk control and de-risking."""
+        return self.strategy.to_prompt_block()
 
     def _get_strategy_markdown_block(self, review_language: str | None = None) -> str:
-        review_language = review_language or self._get_review_language()
-        if self.region == "hk" and review_language == "en":
-            return """### 6. Strategy Framework
-- **Trend Regime**: Classify the market as momentum, range, or risk-off based on HSI/HSTECH/HSCEI alignment.
-- **Capital Flows**: Track southbound flow direction and macro narrative for risk appetite signals.
-- **Sector Themes**: Focus on tech/internet platform persistence and financials/property policy sensitivity.
-"""
-        if self.region == "us" and review_language == "zh":
-            return """### 六、策略框架
-- **趋势结构**：判断市场在进攻、震荡与防守中的状态是否一致。
-- **资金与情绪**：结合波动率、宽度和主题轮动评估风险偏好。
-- **主题主线**：识别可延续和可放大的行业主线与防守线索。
-"""
-        if not (self.region == "cn" and review_language == "en"):
-            return self.strategy.to_markdown_block()
-        return """### 6. Strategy Framework
-- **Trend Structure**: Determine whether the market is in an uptrend, range, or defensive phase.
-- **Liquidity & Sentiment**: Track breadth, turnover expansion, and whether leaders are diverging.
-- **Leading Themes**: Focus on sectors with catalysts and sustained leadership while avoiding broadening weakness.
-"""
+        return self.strategy.to_markdown_block()
 
     def _get_market_mood_text(self, mood_key: str, review_language: str | None = None) -> str:
         review_language = review_language or self._get_review_language()
