@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 SourceTypeValue = Literal["rss", "atom", "newsnow"]
 ScopeTypeValue = Literal["symbol", "market", "sector"]
-MarketValue = Literal["psx", "cn", "hk", "us", "jp", "kr", "tw", "global"]
+MarketValue = Literal["psx", "global"]
 
 
 class IntelligenceSourceCreateRequest(BaseModel):
