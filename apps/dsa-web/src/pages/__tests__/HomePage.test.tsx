@@ -711,7 +711,7 @@ describe('HomePage', () => {
       marketReviewReport: '# US Market Recap\n\n## Summary\n\nUS market review body',
       marketReviewPayload: {
         kind: 'market_review',
-        region: 'us',
+        region: 'psx',
         language: 'en',
         title: 'US Market Recap',
         sections: [
@@ -818,7 +818,7 @@ describe('HomePage', () => {
       ].join('\n'),
       marketReviewPayload: {
         kind: 'market_review',
-        region: 'cn',
+        region: 'psx',
         title: 'A股市场复盘',
         breadth: {
           upCount: 3200,

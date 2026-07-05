@@ -218,7 +218,7 @@ describe('SettingsField', () => {
       {
         key: 'MARKET_REVIEW_REGION',
         category: 'system',
-        options: ['cn', 'hk', 'us', 'both'],
+        options: ['psx', 'psx', 'psx', 'both'],
         expectedLabels: ['A 股', '港股', '美股', '全部市场'],
       },
     ] as const;

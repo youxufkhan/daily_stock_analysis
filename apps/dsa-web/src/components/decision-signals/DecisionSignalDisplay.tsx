@@ -21,7 +21,6 @@ import { cn } from '../../utils/cn';
 import { parseDecisionSignalDate } from '../../utils/decisionSignalTime';
 import {
   getDecisionSignalHorizonLabel,
-  getDecisionSignalMarketLabel,
   getDecisionSignalMarketPhaseLabel,
   getDecisionSignalPlanQualityLabel,
 } from '../../utils/decisionSignalLabels';
@@ -235,8 +234,7 @@ export const DecisionSignalCard: React.FC<DecisionSignalCardProps> = ({ item, on
           </h3>
         </div>
         <div className="text-right text-xs text-secondary-text">
-          <div>{getDecisionSignalMarketLabel(item.market, t)}</div>
-          <div className="mt-1">{formatDateTime(item.createdAt, language)}</div>
+          <div>{formatDateTime(item.createdAt, language)}</div>
         </div>
       </div>
 
@@ -353,7 +351,7 @@ export const DecisionSignalDetails: React.FC<DecisionSignalDetailsProps> = ({
             <Badge variant={STATUS_VARIANTS[item.status]} size="md">{t(STATUS_LABEL_KEYS[item.status])}</Badge>
           </div>
           <h3 className="mt-3 text-xl font-semibold text-foreground">{item.stockName || item.stockCode}</h3>
-          <p className="mt-1 font-mono text-sm text-secondary-text">{item.stockCode} · {getDecisionSignalMarketLabel(item.market, t)}</p>
+          <p className="mt-1 font-mono text-sm text-secondary-text">{item.stockCode}</p>
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </div>

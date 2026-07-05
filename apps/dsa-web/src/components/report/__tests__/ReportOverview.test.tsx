@@ -25,7 +25,7 @@ describe('ReportOverview', () => {
         meta={{
           ...baseMeta,
           marketPhaseSummary: {
-            market: 'cn',
+            market: 'psx',
             phase: 'intraday',
             marketLocalTime: '2026-03-21T10:30:00+08:00',
             sessionDate: '2026-03-21',
@@ -56,7 +56,7 @@ describe('ReportOverview', () => {
           ...baseMeta,
           reportLanguage: 'en',
           marketPhaseSummary: {
-            market: 'us',
+            market: 'psx',
             phase: 'postmarket',
             marketLocalTime: '2026-03-21T16:30:00-04:00',
             sessionDate: '2026-03-21',

@@ -18,7 +18,7 @@ const overview: AnalysisContextPackOverview = {
   subject: {
     code: '600519',
     stockName: '贵州茅台',
-    market: 'cn',
+    market: 'psx',
   },
   blocks: [
     {
@@ -227,7 +227,7 @@ describe('ReportSummary analysis context placement', () => {
         reportLanguage: 'zh',
         createdAt: '2026-04-10T12:00:00',
         marketPhaseSummary: {
-          market: 'cn',
+          market: 'psx',
           phase: 'intraday',
           marketLocalTime: '2026-04-10T10:30:00+08:00',
           sessionDate: '2026-04-10',

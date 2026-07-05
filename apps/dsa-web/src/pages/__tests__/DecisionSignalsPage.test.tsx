@@ -27,7 +27,7 @@ const signal: DecisionSignalItem = {
   id: 7,
   stockCode: '600519',
   stockName: '贵州茅台',
-  market: 'cn',
+  market: 'psx',
   sourceType: 'analysis',
   sourceReportId: 3001,
   marketPhase: 'intraday',
@@ -112,7 +112,7 @@ const outcomeList: DecisionSignalOutcomeListResponse = {
       endClose: 105,
       stockReturnPct: 5,
       action: 'hold',
-      market: 'cn',
+      market: 'psx',
       planQuality: 'complete',
       dataQualityLevel: 'good',
       holdingState: 'holding',
@@ -207,8 +207,8 @@ describe('DecisionSignalsPage', () => {
     renderPage();
     await screen.findByText('贵州茅台');
 
-    expect(within(screen.getByLabelText('市场')).getByRole('option', { name: '日股' })).toHaveValue('jp');
-    expect(within(screen.getByLabelText('市场')).getByRole('option', { name: '韩股' })).toHaveValue('kr');
+    expect(within(screen.getByLabelText('市场')).getByRole('option', { name: '日股' })).toHaveValue('psx');
+    expect(within(screen.getByLabelText('市场')).getByRole('option', { name: '韩股' })).toHaveValue('psx');
     expect(within(screen.getByLabelText('阶段')).getByRole('option', { name: '午间休市' })).toHaveValue('lunch_break');
     expect(within(screen.getByLabelText('阶段')).getByRole('option', { name: '集合竞价' })).toHaveValue('closing_auction');
     expect(within(screen.getByLabelText('来源')).getByRole('option', { name: '大盘复盘' })).toHaveValue('market_review');
@@ -219,7 +219,7 @@ describe('DecisionSignalsPage', () => {
     window.localStorage.setItem('dsa.uiLanguage', 'en');
     vi.mocked(decisionSignalsApi.list).mockResolvedValueOnce(listResponse([
       makeSignal({
-        market: 'jp',
+        market: 'psx',
         marketPhase: 'closing_auction',
         horizon: '10d',
         planQuality: 'partial',
@@ -229,8 +229,8 @@ describe('DecisionSignalsPage', () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'AI signals' })).toBeInTheDocument();
-    expect(within(screen.getByLabelText('Market')).getByRole('option', { name: 'Japan' })).toHaveValue('jp');
-    expect(within(screen.getByLabelText('Market')).getByRole('option', { name: 'Korea' })).toHaveValue('kr');
+    expect(within(screen.getByLabelText('Market')).getByRole('option', { name: 'Japan' })).toHaveValue('psx');
+    expect(within(screen.getByLabelText('Market')).getByRole('option', { name: 'Korea' })).toHaveValue('psx');
     expect(within(screen.getByLabelText('Phase')).getByRole('option', { name: 'Closing auction' })).toHaveValue('closing_auction');
     expect(within(screen.getByLabelText('Source')).getByRole('option', { name: 'Market review' })).toHaveValue('market_review');
     expect(screen.getByLabelText('Source report ID')).toBeInTheDocument();
@@ -247,14 +247,14 @@ describe('DecisionSignalsPage', () => {
     renderPage();
     await screen.findByText('贵州茅台');
 
-    fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'cn' } });
+    fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'psx' } });
     fireEvent.change(screen.getByLabelText('股票代码'), { target: { value: '600519' } });
     fireEvent.change(screen.getByLabelText('动作'), { target: { value: 'hold' } });
     fireEvent.click(screen.getByRole('button', { name: '筛选' }));
 
     await waitFor(() => {
       expect(decisionSignalsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({
-        market: 'cn',
+        market: 'psx',
         stockCode: '600519',
         action: 'hold',
         status: 'active',
@@ -268,7 +268,7 @@ describe('DecisionSignalsPage', () => {
     renderPage();
     await screen.findByText('贵州茅台');
 
-    fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'cn' } });
+    fireEvent.change(screen.getByLabelText('市场'), { target: { value: 'psx' } });
     fireEvent.change(screen.getByLabelText('股票代码'), { target: { value: '600519' } });
     fireEvent.change(screen.getByLabelText('动作'), { target: { value: 'hold' } });
     fireEvent.change(screen.getByLabelText('来源'), { target: { value: 'alert' } });
@@ -308,15 +308,15 @@ describe('DecisionSignalsPage', () => {
     await screen.findByText('贵州茅台');
 
     const marketSelect = screen.getByLabelText('市场');
-    fireEvent.change(marketSelect, { target: { value: 'cn' } });
+    fireEvent.change(marketSelect, { target: { value: 'psx' } });
     fireEvent.click(screen.getByRole('button', { name: '筛选' }));
     await waitFor(() => {
       expect(decisionSignalsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({
-        market: 'cn',
+        market: 'psx',
       }));
     });
 
-    fireEvent.change(marketSelect, { target: { value: 'hk' } });
+    fireEvent.change(marketSelect, { target: { value: 'psx' } });
     fireEvent.change(screen.getByLabelText('最新股票代码'), {
       target: { value: '600519' },
     });
@@ -324,7 +324,7 @@ describe('DecisionSignalsPage', () => {
 
     await waitFor(() => {
       expect(decisionSignalsApi.getLatest).toHaveBeenCalledWith('600519', {
-        market: 'cn',
+        market: 'psx',
         limit: 5,
       });
     });
@@ -337,7 +337,7 @@ describe('DecisionSignalsPage', () => {
       id: 8,
       stockCode: 'AAPL',
       stockName: 'Apple',
-      market: 'us' as const,
+      market: 'psx' as const,
       riskSummary: '第二次查询结果',
     };
     vi.mocked(decisionSignalsApi.getLatest)
@@ -468,7 +468,7 @@ describe('DecisionSignalsPage', () => {
       id: 8,
       stockCode: 'AAPL',
       stockName: 'Apple',
-      market: 'us',
+      market: 'psx',
       reason: 'Second signal reason',
     });
     vi.mocked(decisionSignalsApi.list).mockResolvedValueOnce(listResponse([signal, nextSignal], 2));
@@ -522,7 +522,7 @@ describe('DecisionSignalsPage', () => {
       id: 8,
       stockCode: 'AAPL',
       stockName: 'Apple',
-      market: 'us',
+      market: 'psx',
       riskSummary: 'Latest risk',
     });
     vi.mocked(decisionSignalsApi.list)
@@ -551,14 +551,14 @@ describe('DecisionSignalsPage', () => {
       id: 8,
       stockCode: 'AAPL',
       stockName: 'Apple',
-      market: 'us',
+      market: 'psx',
       riskSummary: 'Latest A risk',
     });
     const nextLatestSignal = makeSignal({
       id: 9,
       stockCode: 'MSFT',
       stockName: 'Microsoft',
-      market: 'us',
+      market: 'psx',
       riskSummary: 'Latest B risk',
     });
     vi.mocked(decisionSignalsApi.getLatest)
@@ -585,7 +585,7 @@ describe('DecisionSignalsPage', () => {
       id: 8,
       stockCode: 'AAPL',
       stockName: 'Apple',
-      market: 'us',
+      market: 'psx',
       riskSummary: 'Latest risk before failure',
     });
     vi.mocked(decisionSignalsApi.getLatest)
@@ -612,7 +612,7 @@ describe('DecisionSignalsPage', () => {
       id: 8,
       stockCode: 'AAPL',
       stockName: 'Apple',
-      market: 'us',
+      market: 'psx',
       riskSummary: 'Latest lookup risk',
     });
     vi.mocked(decisionSignalsApi.getLatest).mockResolvedValueOnce(listResponse([latestSignal]));
@@ -651,7 +651,7 @@ describe('DecisionSignalsPage', () => {
   });
 
   it('clamps to a valid page after status update removes the only item on the last page', async () => {
-    const pageTwoSignal = makeSignal({ id: 8, stockCode: 'AAPL', stockName: 'Apple', market: 'us' });
+    const pageTwoSignal = makeSignal({ id: 8, stockCode: 'AAPL', stockName: 'Apple', market: 'psx' });
     vi.mocked(decisionSignalsApi.list)
       .mockResolvedValueOnce(listResponse([signal], 21))
       .mockResolvedValueOnce(listResponse([pageTwoSignal], 21))

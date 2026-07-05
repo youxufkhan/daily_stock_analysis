@@ -113,7 +113,7 @@ describe('alphasiftApi', () => {
             name: 'Dual Low',
             description: 'value',
             category: 'value',
-            market_scope: ['cn'],
+            market_scope: ['psx'],
           },
         ],
         strategy_count: 1,
@@ -126,7 +126,7 @@ describe('alphasiftApi', () => {
     expect(result.enabled).toBe(true);
     expect(result.strategyCount).toBe(1);
     expect(result.strategies[0].id).toBe('dual_low');
-    expect(result.strategies[0].marketScope).toEqual(['cn']);
+    expect(result.strategies[0].marketScope).toEqual(['psx']);
   });
 
   it('loads hotspot themes from the AlphaSift API', async () => {
@@ -232,11 +232,11 @@ describe('alphasiftApi', () => {
       },
     });
 
-    await alphasiftApi.screen({ market: 'cn', strategy: 'dual_low', maxResults: 3 });
+    await alphasiftApi.screen({ market: 'psx', strategy: 'dual_low', maxResults: 3 });
 
     expect(post).toHaveBeenCalledWith(
       '/api/v1/alphasift/screen',
-      { market: 'cn', strategy: 'dual_low', max_results: 3 },
+      { market: 'psx', strategy: 'dual_low', max_results: 3 },
       { timeout: 180000 }
     );
   });
@@ -249,16 +249,16 @@ describe('alphasiftApi', () => {
         status: 'pending',
         message: 'AlphaSift 选股任务已提交',
         strategy: 'dual_low',
-        market: 'cn',
+        market: 'psx',
         max_results: 3,
       },
     });
 
-    const result = await alphasiftApi.startScreen({ market: 'cn', strategy: 'dual_low', maxResults: 3 });
+    const result = await alphasiftApi.startScreen({ market: 'psx', strategy: 'dual_low', maxResults: 3 });
 
     expect(post).toHaveBeenCalledWith(
       '/api/v1/alphasift/screen/tasks',
-      { market: 'cn', strategy: 'dual_low', max_results: 3 }
+      { market: 'psx', strategy: 'dual_low', max_results: 3 }
     );
     expect(result.taskId).toBe('screen-task-1');
     expect(result.maxResults).toBe(3);

@@ -77,7 +77,7 @@ const combinedMarketReviewPayload: MarketReviewPayload = {
 const noBreadthMarketReviewPayload: MarketReviewPayload = {
   version: 1,
   kind: 'market_review',
-  region: 'us',
+  region: 'psx',
   language: 'en',
   title: 'Market Review',
   rootTitle: 'Market Review',

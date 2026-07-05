@@ -35,10 +35,7 @@ logger = logging.getLogger(__name__)
 MARKET_REVIEW_HISTORY_CODE = "MARKET"
 MARKET_REVIEW_REPORT_TYPE = "market_review"
 _MARKET_REVIEW_MARKETS = (
-    ('cn', 'cn_title', 'A 股'),
-    ('hk', 'hk_title', '港股'),
-    ('us', 'us_title', '美股'),
-    ('pk', 'pk_title', '巴基斯坦股市'),
+    ('psx', 'pk_title', '巴基斯坦股市'),
 )
 _MARKET_REVIEW_REGION_ORDER = tuple(market for market, _, _ in _MARKET_REVIEW_MARKETS)
 _VALID_MARKET_REVIEW_REGIONS = frozenset(_MARKET_REVIEW_REGION_ORDER)
@@ -98,18 +95,12 @@ def _get_market_review_text(language: str) -> dict[str, str]:
         return {
             "root_title": "# 🎯 Market Review",
             "push_title": "🎯 Market Review",
-            "cn_title": "# A-share Market Recap",
-            "us_title": "# US Market Recap",
-            "hk_title": "# HK Market Recap",
             "pk_title": "# PSX Market Recap",
             "separator": "> Next market recap follows",
         }
     return {
         "root_title": "# 🎯 大盘复盘",
         "push_title": "🎯 大盘复盘",
-        "cn_title": "# A股大盘复盘",
-        "us_title": "# 美股大盘复盘",
-        "hk_title": "# 港股大盘复盘",
         "pk_title": "# 巴基斯坦大盘复盘",
         "separator": "> 以下为下一市场大盘复盘",
     }
@@ -117,20 +108,7 @@ def _get_market_review_text(language: str) -> dict[str, str]:
 
 def _resolve_market_review_regions(raw_region: Optional[str]) -> list[str]:
     """Normalize MARKET_REVIEW_REGION into an ordered, non-empty region list."""
-
-    region = str(raw_region or 'cn').strip().lower()
-    if region == 'both':
-        return list(_MARKET_REVIEW_REGION_ORDER)
-    if ',' in region:
-        requested = {
-            item.strip().lower()
-            for item in region.split(',')
-            if item.strip().lower() in _VALID_MARKET_REVIEW_REGIONS
-        }
-        return [market for market in _MARKET_REVIEW_REGION_ORDER if market in requested] or ['cn']
-    if region in _VALID_MARKET_REVIEW_REGIONS:
-        return [region]
-    return ['cn']
+    return ['psx']
 
 
 def run_market_review(
@@ -172,7 +150,7 @@ def run_market_review(
     raw_region = (
         override_region
         if override_region is not None
-        else (getattr(runtime_config, 'market_review_region', 'cn') or 'cn')
+        else (getattr(runtime_config, 'market_review_region', 'psx') or 'psx')
     )
     run_markets = _resolve_market_review_regions(raw_region)
     persist_region = ','.join(run_markets) if len(run_markets) > 1 else run_markets[0]

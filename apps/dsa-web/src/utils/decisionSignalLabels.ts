@@ -1,7 +1,7 @@
 import type { MarketPhaseValue } from '../types/analysis';
 import type {
   DecisionSignalHorizon,
-  DecisionSignalMarket,
+
   DecisionSignalPlanQuality,
   DecisionSignalSourceType,
 } from '../types/decisionSignals';
@@ -9,14 +9,7 @@ import type { UiTextKey } from '../i18n/uiText';
 
 type Translator = (key: UiTextKey) => string;
 
-const MARKET_LABEL_KEYS: Record<DecisionSignalMarket, UiTextKey> = {
-  cn: 'decisionSignals.market.cn',
-  hk: 'decisionSignals.market.hk',
-  us: 'decisionSignals.market.us',
-  jp: 'decisionSignals.market.jp',
-  kr: 'decisionSignals.market.kr',
-  tw: 'decisionSignals.market.tw',
-};
+
 
 const MARKET_PHASE_LABEL_KEYS: Record<MarketPhaseValue, UiTextKey> = {
   premarket: 'decisionSignals.marketPhase.premarket',
@@ -63,12 +56,7 @@ function translatedKnownValue<Value extends string>(
   return key ? t(key) || '-' : '-';
 }
 
-export function getDecisionSignalMarketLabel(
-  market: DecisionSignalMarket | null | undefined,
-  t: Translator,
-): string {
-  return translatedKnownValue(market, MARKET_LABEL_KEYS, t);
-}
+
 
 export function getDecisionSignalMarketPhaseLabel(
   marketPhase: MarketPhaseValue | null | undefined,
